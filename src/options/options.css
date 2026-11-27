@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light dark;
+  --bg: transparent; --ink: #17171c; --ink-soft: #66667a; --line: rgb(0 0 0 / 0.09); --field: #fff;
+  --violet: #8b5cf6; --cyan: #22d3ee;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #f2f2f7; --ink-soft: #9a9aae; --line: rgb(255 255 255 / 0.1); --field: #1b1b23; }
+}
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { display: grid; padding: 8px 16px; max-width: 640px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.row span { display: grid; gap: 2px; min-width: 0; }
+.row b { font-weight: 600; }
+.row small { color: var(--ink-soft); font-size: 12.5px; }
+select, button {
+  font: inherit; color: var(--ink); background: var(--field); border: 0; border-radius: 8px;
+  padding: 7px 10px; box-shadow: 0 0 0 1px var(--line); cursor: pointer; flex-shrink: 0;
+}
+select:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+button:hover:not(:disabled) { box-shadow: 0 0 0 1.5px var(--violet); }
+button:disabled { cursor: default; }
+kbd { font: 600 12.5px/1 ui-monospace, "SF Mono", Menlo, monospace; }

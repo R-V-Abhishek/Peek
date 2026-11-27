@@ -1,0 +1,422 @@
+// Glance selection overlay. Injected into pages (content script) and reused by the
+// restricted-page fallback tab. Exposes window.__glance.start(shotDataUrl, settings, options).
+(() => {
+  if (window.__glance) return;
+
+  const CLICK_SLOP = 4; // px of movement that still counts as a click
+  const MIN_SIZE = 8; // px; smaller drags are ignored
+  const MAX_EDGE = 2048; // px; longest side of the uploaded crop
+  const IS_MAC = /Mac/.test(navigator.platform);
+
+  const CSS = `
+:host { all: initial; }
+.root {
+  --dim: rgb(8 8 14 / 0.46);
+  --violet: #8b5cf6; --cyan: #22d3ee; --amber: #fbbf24;
+  --surface: rgb(255 255 255 / 0.86); --ink: #17171c; --ink-soft: #55556a;
+  --line: rgb(0 0 0 / 0.08);
+  position: fixed; inset: 0; cursor: crosshair; user-select: none;
+  font: 500 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased; overflow: hidden; touch-action: none;
+}
+@media (prefers-color-scheme: dark) {
+  .root { --surface: rgb(28 28 36 / 0.86); --ink: #f2f2f7; --ink-soft: #a1a1b5; --line: rgb(255 255 255 / 0.1); }
+}
+.shot { position: absolute; pointer-events: none; }
+.dim { position: absolute; inset: 0; background: var(--dim); transition: opacity 160ms ease; }
+.has-sel .dim { opacity: 0; }
+.shimmer {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: linear-gradient(105deg, transparent 30%, rgb(139 92 246 / 0.22) 42%,
+    rgb(34 211 238 / 0.26) 50%, rgb(251 191 36 / 0.2) 58%, transparent 70%);
+  transform: translateX(-100%);
+}
+.motion .shimmer { animation: sweep 420ms cubic-bezier(.3,.7,.2,1) 40ms both; }
+@keyframes sweep { 0% { opacity: 1; transform: translateX(-100%); } 85% { opacity: 1; } 100% { opacity: 0; transform: translateX(100%); } }
+
+.target {
+  position: absolute; pointer-events: none; border-radius: 10px; opacity: 0;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9), 0 0 18px 2px rgb(34 211 238 / 0.55);
+  transition: opacity 120ms ease;
+}
+.target.on { opacity: 1; }
+.motion .target { transition: opacity 120ms ease, left 120ms ease, top 120ms ease, width 120ms ease, height 120ms ease; }
+
+.sel {
+  position: absolute; display: none; border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 0 200vmax var(--dim), 0 0 28px 4px rgb(139 92 246 / 0.45);
+}
+.has-sel .sel { display: block; }
+.ring {
+  position: absolute; inset: -2px; border-radius: 14px; padding: 2.5px;
+  background: conic-gradient(from var(--glance-angle, 0deg), var(--violet), var(--cyan), var(--amber), var(--violet));
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.motion .ring { animation: spin 2.6s linear infinite; }
+@keyframes spin { to { --glance-angle: 360deg; } }
+.motion .sel.sending { animation: pulse 220ms cubic-bezier(.2,.9,.3,1.4) both; }
+@keyframes pulse { 50% { transform: scale(1.025); } 100% { transform: scale(1); } }
+
+.closing { transition: opacity 200ms ease 120ms; opacity: 0; }
+
+.pill {
+  position: absolute; display: flex; align-items: center; gap: 4px; padding: 6px;
+  background: var(--surface); color: var(--ink); border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--line), 0 8px 28px rgb(0 0 0 / 0.28);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+.hint {
+  top: 18px; left: 50%; transform: translateX(-50%); padding: 8px 14px; gap: 10px;
+  color: var(--ink-soft); white-space: nowrap; pointer-events: none; opacity: 0;
+  transition: opacity 180ms ease;
+}
+.hint.on { opacity: 1; }
+.motion .hint { transition: opacity 180ms ease, transform 260ms cubic-bezier(.2,.9,.3,1.2); transform: translate(-50%, -6px); }
+.motion .hint.on { transform: translate(-50%, 0); }
+.hint b { color: var(--ink); font-weight: 600; }
+.hint kbd { font: inherit; padding: 1px 6px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+.dot { width: 3px; height: 3px; border-radius: 50%; background: var(--ink-soft); opacity: 0.6; }
+
+.bar { display: none; cursor: default; }
+.bar.on { display: flex; }
+.motion .bar.on { animation: pop 200ms cubic-bezier(.2,.9,.3,1.3) both; }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.96); } }
+button {
+  all: unset; display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px;
+  border-radius: 999px; cursor: pointer; color: var(--ink); font: inherit;
+}
+button:hover { background: var(--line); }
+button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+button.primary { color: #fff; background: linear-gradient(120deg, var(--violet), #6d5bf0 45%, #2aa8d8); }
+button.primary:hover { filter: brightness(1.08); }
+button svg { width: 15px; height: 15px; }
+
+.toast {
+  left: 50%; bottom: 28px; transform: translateX(-50%); padding: 9px 16px; opacity: 0;
+  pointer-events: none; transition: opacity 160ms ease;
+}
+.toast.on { opacity: 1; }
+`;
+
+  const ICON_SEARCH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>`;
+  const ICON_COPY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></svg>`;
+
+  // Animate the ring's conic angle. @property is ignored inside shadow roots, so register globally.
+  try {
+    CSS.registerProperty?.({ name: "--glance-angle", syntax: "<angle>", inherits: false, initialValue: "0deg" });
+  } catch {
+    // Already registered by an earlier injection.
+  }
+
+  let session = null;
+
+  function wantsMotion(setting) {
+    if (setting === "full") return true;
+    if (setting === "reduced") return false;
+    return !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  // Visible images/videos/canvases at freeze time, clipped to the viewport.
+  function collectTargets() {
+    const vw = innerWidth;
+    const vh = innerHeight;
+    const out = [];
+    for (const el of document.querySelectorAll("img, video, canvas, picture, svg:not(svg svg)")) {
+      if (out.length >= 400) break;
+      const r = el.getBoundingClientRect();
+      const left = Math.max(0, r.left);
+      const top = Math.max(0, r.top);
+      const right = Math.min(vw, r.right);
+      const bottom = Math.min(vh, r.bottom);
+      if (right - left < 32 || bottom - top < 32) continue;
+      if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      out.push({ x: left, y: top, w: right - left, h: bottom - top });
+    }
+    return out;
+  }
+
+  function targetAt(targets, x, y) {
+    let best = null;
+    for (const t of targets) {
+      if (x < t.x || y < t.y || x > t.x + t.w || y > t.y + t.h) continue;
+      if (!best || t.w * t.h < best.w * best.h) best = t;
+    }
+    return best;
+  }
+
+  function place(el, r) {
+    el.style.left = `${r.x}px`;
+    el.style.top = `${r.y}px`;
+    el.style.width = `${r.w}px`;
+    el.style.height = `${r.h}px`;
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const comma = dataUrl.indexOf(",");
+    const type = dataUrl.slice(5, dataUrl.indexOf(";"));
+    const binary = atob(dataUrl.slice(comma + 1));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type });
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function start(shotUrl, settings, options = {}) {
+    if (session) return;
+    // <img> shows the frozen frame; the ImageBitmap (decoded from bytes) is what we crop.
+    // Drawing the <img> from a content script would taint the canvas in Firefox.
+    const shot = new Image();
+    shot.src = shotUrl;
+    const [bitmap] = await Promise.all([createImageBitmap(dataUrlToBlob(shotUrl)), shot.decode()]);
+
+    // Fit the screenshot into the viewport. On normal pages it fills it exactly.
+    const vw = innerWidth;
+    const vh = innerHeight;
+    const fit = Math.min(vw / shot.naturalWidth, vh / shot.naturalHeight);
+    const display = {
+      w: shot.naturalWidth * fit,
+      h: shot.naturalHeight * fit,
+    };
+    display.x = (vw - display.w) / 2;
+    display.y = (vh - display.h) / 2;
+    const scale = 1 / fit; // display px → screenshot px
+
+    const targets = options.targets === false ? [] : collectTargets();
+
+    const host = document.createElement("glance-overlay");
+    host.setAttribute("style", "all: initial; position: fixed; inset: 0; z-index: 2147483647;");
+    const shadow = host.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = CSS;
+    const root = document.createElement("div");
+    root.className = `root${wantsMotion(settings.motion) ? " motion" : ""}`;
+    const altKey = IS_MAC ? "⌥" : "Alt";
+    // Static markup only (no page data); parsed off-document instead of innerHTML.
+    const markup = `
+      <div class="dim"></div>
+      <div class="shimmer"></div>
+      <div class="target"></div>
+      <div class="sel"><div class="ring"></div></div>
+      <div class="pill hint"><span><b>Drag</b> to search</span>${targets.length ? '<span class="dot"></span><span><b>Click</b> an image</span>' : ""}<span class="dot"></span><span>hold <kbd>${altKey}</kbd> to copy</span><span class="dot"></span><span><kbd>Esc</kbd></span></div>
+      <div class="pill bar"><button class="primary" data-act="search">${ICON_SEARCH}Search</button><button data-act="copy">${ICON_COPY}Copy</button></div>
+      <div class="pill toast"></div>`;
+    root.append(...new DOMParser().parseFromString(markup, "text/html").body.childNodes);
+    shot.className = "shot";
+    place(shot, display);
+    root.prepend(shot);
+    shadow.append(style, root);
+    document.documentElement.append(host);
+
+    const $ = (sel) => root.querySelector(sel);
+    const selEl = $(".sel");
+    const targetEl = $(".target");
+    const hint = $(".hint");
+    const bar = $(".bar");
+    const toast = $(".toast");
+    requestAnimationFrame(() => hint.classList.add("on"));
+    const hintTimer = setTimeout(() => hint.classList.remove("on"), 3200);
+
+    let drag = null; // {x0, y0, moved}
+    let rect = null; // current selection in viewport px
+    let busy = false;
+
+    const clamp = (r) => {
+      const x = Math.max(display.x, r.x);
+      const y = Math.max(display.y, r.y);
+      const right = Math.min(display.x + display.w, r.x + r.w);
+      const bottom = Math.min(display.y + display.h, r.y + r.h);
+      return { x, y, w: Math.max(0, right - x), h: Math.max(0, bottom - y) };
+    };
+
+    function showSelection(r) {
+      rect = r;
+      place(selEl, r);
+      root.classList.add("has-sel");
+    }
+
+    function clearSelection() {
+      rect = null;
+      root.classList.remove("has-sel");
+      bar.classList.remove("on");
+    }
+
+    function showToast(text) {
+      toast.textContent = text;
+      toast.classList.add("on");
+    }
+
+    async function crop(r) {
+      const sx = (r.x - display.x) * scale;
+      const sy = (r.y - display.y) * scale;
+      const sw = r.w * scale;
+      const sh = r.h * scale;
+      const shrink = Math.min(1, MAX_EDGE / Math.max(sw, sh));
+      const canvas = new OffscreenCanvas(Math.round(sw * shrink), Math.round(sh * shrink));
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      return canvas.convertToBlob({ type: "image/png" });
+    }
+
+    function close(delay = 0) {
+      setTimeout(() => {
+        root.classList.add("closing");
+        setTimeout(teardown, root.classList.contains("motion") ? 320 : 0);
+      }, delay);
+    }
+
+    function teardown() {
+      clearTimeout(hintTimer);
+      removeEventListener("keydown", onKey, true);
+      host.remove();
+      bitmap.close();
+      session = null;
+      options.onClose?.();
+    }
+
+    async function doSearch(r) {
+      busy = true;
+      selEl.classList.add("sending");
+      try {
+        const dataUrl = await blobToDataUrl(await crop(r));
+        await browser.runtime.sendMessage({
+          type: "search",
+          dataUrl,
+          engine: settings.engine,
+          closeSender: options.closeAfterSearch === true,
+        });
+        close();
+      } catch (error) {
+        console.error("Glance: search failed", error);
+        busy = false;
+        showToast("Couldn’t start the search");
+      }
+    }
+
+    async function doCopy(r) {
+      busy = true;
+      try {
+        const blob = await crop(r);
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        clearSelection();
+        showToast("Copied");
+        close(700);
+      } catch (error) {
+        console.error("Glance: copy failed", error);
+        busy = false;
+        showToast("Copy failed");
+      }
+    }
+
+    function finish(r, alt) {
+      if (alt) return doCopy(r);
+      if (settings.releaseAction === "toolbar") return showBar(r);
+      return doSearch(r);
+    }
+
+    function showBar(r) {
+      bar.classList.add("on");
+      const bw = bar.offsetWidth;
+      const bh = bar.offsetHeight;
+      const below = r.y + r.h + 12;
+      const top = below + bh <= vh - 8 ? below : Math.max(8, r.y - bh - 12);
+      const left = Math.min(Math.max(8, r.x + r.w / 2 - bw / 2), vw - bw - 8);
+      bar.style.left = `${left}px`;
+      bar.style.top = `${top}px`;
+      bar.querySelector(".primary").focus({ focusVisible: false });
+    }
+
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    bar.addEventListener("click", (e) => {
+      const act = e.target.closest("button")?.dataset.act;
+      if (!rect || busy) return;
+      if (act === "search") doSearch(rect);
+      if (act === "copy") doCopy(rect);
+    });
+
+    root.addEventListener("pointerdown", (e) => {
+      if (busy) return;
+      if (e.button === 2) return close();
+      if (e.button !== 0) return;
+      root.setPointerCapture(e.pointerId);
+      drag = { x0: e.clientX, y0: e.clientY, moved: false };
+      clearTimeout(hintTimer);
+      hint.classList.remove("on");
+      bar.classList.remove("on");
+    });
+
+    root.addEventListener("pointermove", (e) => {
+      if (busy) return;
+      if (!drag) {
+        if (rect) return;
+        const t = targetAt(targets, e.clientX, e.clientY);
+        if (t) place(targetEl, t);
+        targetEl.classList.toggle("on", Boolean(t));
+        return;
+      }
+      const dx = e.clientX - drag.x0;
+      const dy = e.clientY - drag.y0;
+      if (!drag.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
+      drag.moved = true;
+      targetEl.classList.remove("on");
+      showSelection(clamp({
+        x: Math.min(drag.x0, e.clientX),
+        y: Math.min(drag.y0, e.clientY),
+        w: Math.abs(dx),
+        h: Math.abs(dy),
+      }));
+    });
+
+    root.addEventListener("pointerup", (e) => {
+      if (!drag || busy) return;
+      const { moved } = drag;
+      drag = null;
+      if (moved) {
+        if (rect && rect.w >= MIN_SIZE && rect.h >= MIN_SIZE) finish(rect, e.altKey);
+        else clearSelection();
+        return;
+      }
+      const t = targetAt(targets, e.clientX, e.clientY);
+      if (!t) {
+        clearSelection();
+        return;
+      }
+      targetEl.classList.remove("on");
+      showSelection(clamp(t));
+      finish(rect, e.altKey);
+    });
+
+    root.addEventListener("contextmenu", (e) => e.preventDefault());
+    root.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
+
+    // Capture-phase so page shortcuts and scrolling never see keys while frozen.
+    function onKey(e) {
+      if (e.key === "Escape") {
+        if (!busy) close();
+      } else if (bar.classList.contains("on") && rect && !busy) {
+        const buttons = [...bar.querySelectorAll("button")];
+        const focused = buttons.indexOf(shadow.activeElement);
+        if (e.key === "Enter" || e.key === " ") {
+          (buttons[focused] ?? buttons[0]).click();
+        } else if (e.key === "Tab" || e.key.startsWith("Arrow")) {
+          buttons[(focused + 1) % buttons.length].focus();
+        }
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    addEventListener("keydown", onKey, true);
+
+    session = { close };
+  }
+
+  window.__glance = { start };
+})();

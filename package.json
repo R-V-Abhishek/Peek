@@ -1,0 +1,14 @@
+{
+  "name": "glance",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Circle-to-search style region search for Zen / Firefox",
+  "scripts": {
+    "dev": "web-ext run --firefox=/Applications/Zen.app/Contents/MacOS/zen",
+    "lint": "web-ext lint",
+    "build": "web-ext build --overwrite-dest"
+  },
+  "devDependencies": {
+    "web-ext": "^10.8.0"
+  }
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Searching…</title>
+    <link rel="icon" href="../../icons/glance.svg" />
+    <link rel="stylesheet" href="upload.css" />
+  </head>
+  <body>
+    <main>
+      <div class="orb" aria-hidden="true"></div>
+      <p class="status" role="status">Sending to <span id="engine">Google Lens</span>…</p>
+      <div class="fallback" hidden>
+        <p class="error" id="error">That didn't work.</p>
+        <p class="try">Try another engine</p>
+        <div class="engines" id="engines"></div>
+      </div>
+    </main>
+    <script src="../engines.js"></script>
+    <script src="upload.js"></script>
+  </body>
+</html>
