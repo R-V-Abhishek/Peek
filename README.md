@@ -1,6 +1,23 @@
 # Peek
 
-Select any part of the page and search it. A circle-to-search style extension for Zen / Firefox.
+**Circle to Search for Zen and Firefox.** Press a shortcut, drag a box around anything on the page (a product, a plant, a meme, text in an image) and Peek searches it with Google Lens, Bing, Yandex or TinEye. No account, no API key, no tracking.
+
+[![CI](https://github.com/R-V-Abhishek/Peek/actions/workflows/ci.yml/badge.svg)](https://github.com/R-V-Abhishek/Peek/actions/workflows/ci.yml)
+
+## Install
+
+Peek isn't on addons.mozilla.org yet, so the release builds are **unsigned**.
+
+1. Download `peek-<version>.zip` from the [latest release](https://github.com/R-V-Abhishek/Peek/releases/latest).
+2. Open `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on* → pick the zip. Temporary add-ons are removed when the browser restarts.
+
+Browsers that allow unsigned add-ons (Firefox Developer Edition, Nightly, ESR) can install it permanently: set `xpinstall.signatures.required` to `false` in `about:config`, then use *Install Add-on From File* in `about:addons`.
+
+Requires Firefox 142 or newer (or a Zen build based on it).
+
+## Usage
+
+Default shortcut: **⌘⇧Y** on macOS, **Alt+Shift+Y** elsewhere. You can change it in `about:addons` → ⚙ → *Manage Extension Shortcuts*.
 
 - **Start:** keyboard shortcut, toolbar button, or right-click → *Search with Peek*.
 - The screen freezes. **Drag** a rectangle, or **click an image** to take all of it.
@@ -37,6 +54,16 @@ pnpm dev     # web-ext run in Zen (/Applications/Zen.app)
 pnpm lint    # web-ext lint (AMO checks)
 pnpm build   # zip into web-ext-artifacts/
 ```
+
+### Releasing
+
+Bump `version` in `manifest.json` (and `package.json`), commit, then tag and push:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The Release workflow checks that the tag matches the manifest version, lints, builds, and attaches the zip to a GitHub release.
 
 To load the extension by hand, open `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on* → `manifest.json`.
 
