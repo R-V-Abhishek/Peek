@@ -73,3 +73,7 @@ Layout:
 - `src/upload/`: hands the image to the engine with a top-level form POST
 - `src/engines.js`: engine table (single source of truth)
 - `src/opener.js`: where results open. Split view can replace this once Firefox/Zen expose an API for it.
+
+## License
+
+[MIT](LICENSE)
