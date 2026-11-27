@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Glance",
+  "name": "Peek",
   "version": "0.1.0",
   "description": "Select any part of the screen and search it with Google Lens, Bing, Yandex or TinEye.",
   "icons": {
-    "48": "icons/glance.svg",
-    "96": "icons/glance.svg"
+    "48": "icons/peek.svg",
+    "96": "icons/peek.svg"
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "glance@circle-to-search",
+      "id": "peek@circle-to-search",
       "strict_min_version": "142.0",
       "data_collection_permissions": {
         "required": ["websiteContent"]
@@ -21,14 +21,14 @@
     "scripts": ["src/engines.js", "src/settings.js", "src/opener.js", "src/background.js"]
   },
   "action": {
-    "default_title": "Glance — search a region",
-    "default_icon": "icons/glance.svg"
+    "default_title": "Peek — search a region",
+    "default_icon": "icons/peek.svg"
   },
   "commands": {
-    "glance": {
+    "peek": {
       "suggested_key": {
-        "default": "Ctrl+Shift+L",
-        "mac": "Command+Shift+L"
+        "default": "Alt+Shift+Y",
+        "mac": "Command+Shift+Y"
       },
       "description": "Search a region of the screen"
     }

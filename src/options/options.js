@@ -1,12 +1,12 @@
 const engineSelect = document.getElementById("engine");
-for (const [id, engine] of Object.entries(GLANCE_ENGINES)) {
+for (const [id, engine] of Object.entries(PEEK_ENGINES)) {
   engineSelect.append(new Option(engine.verified ? engine.label : `${engine.label} (experimental)`, id));
 }
 
 const fields = ["engine", "releaseAction", "motion"].map((key) => document.getElementById(key));
 
 async function render() {
-  const settings = await glanceLoadSettings();
+  const settings = await peekLoadSettings();
   for (const field of fields) field.value = settings[field.id];
 }
 
@@ -17,7 +17,7 @@ browser.storage.onChanged.addListener((_, area) => area === "sync" && render());
 
 (async () => {
   await render();
-  const [command] = (await browser.commands.getAll()).filter((c) => c.name === "glance");
+  const [command] = (await browser.commands.getAll()).filter((c) => c.name === "peek");
   document.getElementById("shortcut-key").textContent = command?.shortcut || "Not set";
   const button = document.getElementById("shortcut");
   if (browser.commands.openShortcutSettings) {

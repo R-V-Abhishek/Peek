@@ -1,5 +1,5 @@
 {
-  "name": "glance",
+  "name": "peek",
   "private": true,
   "version": "0.1.0",
   "description": "Circle-to-search style region search for Zen / Firefox",

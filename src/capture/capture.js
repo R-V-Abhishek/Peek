@@ -7,8 +7,8 @@
     await closeTab();
     return;
   }
-  const settings = await glanceLoadSettings();
-  await window.__glance.start(shot, settings, {
+  const settings = await peekLoadSettings();
+  await window.__peek.start(shot, settings, {
     targets: false,
     closeAfterSearch: true,
     onClose: closeTab,

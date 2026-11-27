@@ -4,7 +4,7 @@
 //   field:    form field name carrying the image
 //   encoding: "file" (binary file input) or "base64" (hidden text input, no data: prefix)
 //   verified: upload endpoint confirmed to redirect to results (see README)
-const GLANCE_ENGINES = Object.freeze({
+const PEEK_ENGINES = Object.freeze({
   lens: {
     label: "Google Lens",
     action: () => `https://lens.google.com/v3/upload?ep=ccm&re=dcsp&s=4&st=${Date.now()}`,
@@ -35,4 +35,4 @@ const GLANCE_ENGINES = Object.freeze({
   },
 });
 
-const GLANCE_DEFAULT_ENGINE = "lens";
+const PEEK_DEFAULT_ENGINE = "lens";

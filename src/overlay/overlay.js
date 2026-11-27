@@ -1,7 +1,7 @@
-// Glance selection overlay. Injected into pages (content script) and reused by the
-// restricted-page fallback tab. Exposes window.__glance.start(shotDataUrl, settings, options).
+// Peek selection overlay. Injected into pages (content script) and reused by the
+// restricted-page fallback tab. Exposes window.__peek.start(shotDataUrl, settings, options).
 (() => {
-  if (window.__glance) return;
+  if (window.__peek) return;
 
   const CLICK_SLOP = 4; // px of movement that still counts as a click
   const MIN_SIZE = 8; // px; smaller drags are ignored
@@ -49,11 +49,11 @@
 .has-sel .sel { display: block; }
 .ring {
   position: absolute; inset: -2px; border-radius: 14px; padding: 2.5px;
-  background: conic-gradient(from var(--glance-angle, 0deg), var(--violet), var(--cyan), var(--amber), var(--violet));
+  background: conic-gradient(from var(--peek-angle, 0deg), var(--violet), var(--cyan), var(--amber), var(--violet));
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 .motion .ring { animation: spin 2.6s linear infinite; }
-@keyframes spin { to { --glance-angle: 360deg; } }
+@keyframes spin { to { --peek-angle: 360deg; } }
 .motion .sel.sending { animation: pulse 220ms cubic-bezier(.2,.9,.3,1.4) both; }
 @keyframes pulse { 50% { transform: scale(1.025); } 100% { transform: scale(1); } }
 
@@ -103,7 +103,7 @@ button svg { width: 15px; height: 15px; }
 
   // Animate the ring's conic angle. @property is ignored inside shadow roots, so register globally.
   try {
-    CSS.registerProperty?.({ name: "--glance-angle", syntax: "<angle>", inherits: false, initialValue: "0deg" });
+    CSS.registerProperty?.({ name: "--peek-angle", syntax: "<angle>", inherits: false, initialValue: "0deg" });
   } catch {
     // Already registered by an earlier injection.
   }
@@ -191,7 +191,7 @@ button svg { width: 15px; height: 15px; }
 
     const targets = options.targets === false ? [] : collectTargets();
 
-    const host = document.createElement("glance-overlay");
+    const host = document.createElement("peek-overlay");
     host.setAttribute("style", "all: initial; position: fixed; inset: 0; z-index: 2147483647;");
     const shadow = host.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
@@ -295,7 +295,7 @@ button svg { width: 15px; height: 15px; }
         });
         close();
       } catch (error) {
-        console.error("Glance: search failed", error);
+        console.error("Peek: search failed", error);
         busy = false;
         showToast("Couldn’t start the search");
       }
@@ -310,7 +310,7 @@ button svg { width: 15px; height: 15px; }
         showToast("Copied");
         close(700);
       } catch (error) {
-        console.error("Glance: copy failed", error);
+        console.error("Peek: copy failed", error);
         busy = false;
         showToast("Copy failed");
       }
@@ -418,5 +418,5 @@ button svg { width: 15px; height: 15px; }
     session = { close };
   }
 
-  window.__glance = { start };
+  window.__peek = { start };
 })();

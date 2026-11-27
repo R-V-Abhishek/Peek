@@ -5,8 +5,8 @@ const RESTRICTED_MESSAGE = "Firefox doesn't allow extensions on this page.";
 async function notify(message) {
   await browser.notifications.create({
     type: "basic",
-    iconUrl: browser.runtime.getURL("icons/glance.svg"),
-    title: "Glance",
+    iconUrl: browser.runtime.getURL("icons/peek.svg"),
+    title: "Peek",
     message,
   });
 }
@@ -20,16 +20,16 @@ async function activeTab() {
   return tab;
 }
 
-async function startGlance(tab) {
+async function startPeek(tab) {
   let shot;
   try {
     shot = await browser.tabs.captureVisibleTab(tab.windowId, { format: "png" });
   } catch (error) {
-    console.warn("Glance: capture failed", error);
+    console.warn("Peek: capture failed", error);
     await notify(RESTRICTED_MESSAGE);
     return;
   }
-  const settings = await glanceLoadSettings();
+  const settings = await peekLoadSettings();
 
   // Firefox reports per-frame injection failures in result.error instead of rejecting.
   const inject = async (details) => {
@@ -38,10 +38,10 @@ async function startGlance(tab) {
   };
   try {
     await inject({ files: ["src/overlay/overlay.js"] });
-    await inject({ func: (s, cfg) => window.__glance.start(s, cfg), args: [shot, settings] });
+    await inject({ func: (s, cfg) => window.__peek.start(s, cfg), args: [shot, settings] });
   } catch (error) {
     // Restricted page (about:, AMO, PDF viewer, reader view): select on the screenshot in our own tab.
-    console.info("Glance: overlay injection blocked, using fallback tab", error.message);
+    console.info("Peek: overlay injection blocked, using fallback tab", error.message);
     const id = newId();
     await browser.storage.session.set({ [`shot:${id}`]: shot });
     await browser.tabs.create({
@@ -56,7 +56,7 @@ async function startGlance(tab) {
 async function search(dataUrl, engine, senderTab, closeSender) {
   const id = newId();
   await browser.storage.session.set({ [`img:${id}`]: dataUrl });
-  await glanceOpenResults(senderTab, id, engine);
+  await peekOpenResults(senderTab, id, engine);
   if (closeSender && senderTab) await browser.tabs.remove(senderTab.id);
 }
 
@@ -82,23 +82,23 @@ browser.runtime.onMessage.addListener((message, sender) => {
 // ---- Triggers ----
 
 browser.commands.onCommand.addListener(async (command, tab) => {
-  if (command !== "glance") return;
-  await startGlance(tab ?? (await activeTab()));
+  if (command !== "peek") return;
+  await startPeek(tab ?? (await activeTab()));
 });
 
-browser.action.onClicked.addListener((tab) => startGlance(tab));
+browser.action.onClicked.addListener((tab) => startPeek(tab));
 
 // ---- Context menus ----
 
 async function buildMenus() {
   await browser.contextMenus.removeAll();
-  const { engine } = await glanceLoadSettings();
+  const { engine } = await peekLoadSettings();
   browser.contextMenus.create({
-    id: "glance-page",
-    title: "Search with Glance",
+    id: "peek-page",
+    title: "Search with Peek",
     contexts: ["page", "image", "link", "selection", "video", "frame", "editable"],
   });
-  for (const [id, def] of Object.entries(GLANCE_ENGINES)) {
+  for (const [id, def] of Object.entries(PEEK_ENGINES)) {
     browser.contextMenus.create({
       id: `engine:${id}`,
       title: def.label,
@@ -108,16 +108,16 @@ async function buildMenus() {
     });
   }
   browser.contextMenus.create({ id: "sep", type: "separator", contexts: ["action"] });
-  browser.contextMenus.create({ id: "glance-settings", title: "Settings", contexts: ["action"] });
+  browser.contextMenus.create({ id: "peek-settings", title: "Settings", contexts: ["action"] });
 }
 
 browser.runtime.onInstalled.addListener(buildMenus);
 browser.runtime.onStartup.addListener(buildMenus);
 
 browser.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === "glance-page") {
-    await startGlance(tab);
-  } else if (info.menuItemId === "glance-settings") {
+  if (info.menuItemId === "peek-page") {
+    await startPeek(tab);
+  } else if (info.menuItemId === "peek-settings") {
     await browser.runtime.openOptionsPage();
   } else if (typeof info.menuItemId === "string" && info.menuItemId.startsWith("engine:")) {
     await browser.storage.sync.set({ engine: info.menuItemId.slice("engine:".length) });
@@ -126,8 +126,8 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== "sync" || !changes.engine) return;
-  const selected = changes.engine.newValue ?? GLANCE_DEFAULT_ENGINE;
-  for (const id of Object.keys(GLANCE_ENGINES)) {
+  const selected = changes.engine.newValue ?? PEEK_DEFAULT_ENGINE;
+  for (const id of Object.keys(PEEK_ENGINES)) {
     browser.contextMenus.update(`engine:${id}`, { checked: id === selected });
   }
 });

@@ -2,7 +2,7 @@
 // so the engine's own cookies/session apply. Shows engine alternatives on failure.
 const params = new URLSearchParams(location.search);
 const imageId = params.get("id");
-const engineId = params.get("engine") in GLANCE_ENGINES ? params.get("engine") : GLANCE_DEFAULT_ENGINE;
+const engineId = params.get("engine") in PEEK_ENGINES ? params.get("engine") : PEEK_DEFAULT_ENGINE;
 const engineName = document.getElementById("engine");
 
 function dataUrlToFile(dataUrl) {
@@ -11,11 +11,11 @@ function dataUrlToFile(dataUrl) {
   const binary = atob(body);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new File([bytes], "glance.png", { type });
+  return new File([bytes], "peek.png", { type });
 }
 
 function submit(dataUrl, id) {
-  const engine = GLANCE_ENGINES[id];
+  const engine = PEEK_ENGINES[id];
   engineName.textContent = engine.label;
   document.title = `Searching ${engine.label}…`;
 
@@ -47,7 +47,7 @@ function showFallback(dataUrl, message) {
   document.getElementById("error").textContent = message;
   const list = document.getElementById("engines");
   list.replaceChildren();
-  for (const [id, engine] of Object.entries(GLANCE_ENGINES)) {
+  for (const [id, engine] of Object.entries(PEEK_ENGINES)) {
     const button = document.createElement("button");
     button.textContent = engine.label;
     if (id === engineId) button.classList.add("current");
@@ -63,26 +63,26 @@ function showFallback(dataUrl, message) {
 }
 
 (async () => {
-  engineName.textContent = GLANCE_ENGINES[engineId].label;
+  engineName.textContent = PEEK_ENGINES[engineId].label;
   // Survives reloads/back navigation: keep the image in this page's session history.
-  let dataUrl = sessionStorage.getItem("glance:image");
+  let dataUrl = sessionStorage.getItem("peek:image");
   if (!dataUrl && imageId) {
     dataUrl = await browser.runtime.sendMessage({ type: "take", key: `img:${imageId}` });
     if (dataUrl) {
       try {
-        sessionStorage.setItem("glance:image", dataUrl);
+        sessionStorage.setItem("peek:image", dataUrl);
       } catch {
         // Too large for sessionStorage; back-navigation just won't offer a retry.
       }
     }
   }
   if (!dataUrl) {
-    document.querySelector(".status").textContent = "Nothing to search. Start a new Glance.";
+    document.querySelector(".status").textContent = "Nothing to search. Start a new Peek.";
     document.querySelector(".orb").classList.add("idle");
     return;
   }
   // Returning here via Back means the engine page was left: offer alternatives instead of resubmitting.
-  if (sessionStorage.getItem("glance:submitted")) {
+  if (sessionStorage.getItem("peek:submitted")) {
     showFallback(dataUrl, "Didn't get results?");
     return;
   }
@@ -91,20 +91,20 @@ function showFallback(dataUrl, message) {
     return;
   }
   try {
-    sessionStorage.setItem("glance:submitted", "1");
+    sessionStorage.setItem("peek:submitted", "1");
   } catch {
     // Ignore; only affects the Back-button retry view.
   }
   try {
     submit(dataUrl, engineId);
   } catch (error) {
-    console.error("Glance: submit failed", error);
+    console.error("Peek: submit failed", error);
     showFallback(dataUrl, "Couldn't reach the search engine.");
   }
 })();
 
 // Back-navigation restored from bfcache doesn't rerun the script above.
 addEventListener("pageshow", (event) => {
-  const dataUrl = sessionStorage.getItem("glance:image");
+  const dataUrl = sessionStorage.getItem("peek:image");
   if (event.persisted && dataUrl) showFallback(dataUrl, "Didn't get results?");
 });

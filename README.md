@@ -1,8 +1,8 @@
-# Glance
+# Peek
 
 Select any part of the page and search it. A circle-to-search style extension for Zen / Firefox.
 
-- **Start:** keyboard shortcut, toolbar button, or right-click → *Search with Glance*.
+- **Start:** keyboard shortcut, toolbar button, or right-click → *Search with Peek*.
 - The screen freezes. **Drag** a rectangle, or **click an image** to take all of it.
 - Release to search. Results open in a tab next to the current one.
 - Hold **⌥ / Alt** while releasing to copy the selection as a PNG.
@@ -19,15 +19,15 @@ Select any part of the page and search it. A circle-to-search style extension fo
 
 Pick an engine in the extension's settings, or right-click the toolbar button.
 
-There's no account or API key. The image goes to the engine's public upload endpoint as a normal form submission in a new tab, so your existing browser session (for example, your Google login) applies. Glance sends the referrer as `no-referrer`, because Lens rejects `moz-extension://` referrers with a 403.
+There's no account or API key. The image goes to the engine's public upload endpoint as a normal form submission in a new tab, so your existing browser session (for example, your Google login) applies. Peek sends the referrer as `no-referrer`, because Lens rejects `moz-extension://` referrers with a 403.
 
 ## Privacy
 
-Glance has no analytics, history, or remote code. It stores only your settings (`storage.sync`). An image leaves the browser only when you search, and goes only to the engine you chose.
+Peek has no analytics, history, or remote code. It stores only your settings (`storage.sync`). An image leaves the browser only when you search, and goes only to the engine you chose.
 
 ## Restricted pages
 
-Firefox doesn't let extensions run on `about:` pages, addons.mozilla.org, the PDF viewer, or reader view. On those pages, Glance opens the screenshot in its own tab so you can still select. If Firefox blocks the capture itself, Glance shows a notification instead.
+Firefox doesn't let extensions run on `about:` pages, addons.mozilla.org, the PDF viewer, or reader view. On those pages, Peek opens the screenshot in its own tab so you can still select. If Firefox blocks the capture itself, Peek shows a notification instead.
 
 ## Development
 

@@ -1,6 +1,6 @@
 // Where results open. Kept isolated so a split-view mode can replace it
 // once Firefox/Zen expose a split-view extension API.
-async function glanceOpenResults(sourceTab, imageId, engine) {
+async function peekOpenResults(sourceTab, imageId, engine) {
   const url = browser.runtime.getURL(
     `src/upload/upload.html?id=${encodeURIComponent(imageId)}&engine=${encodeURIComponent(engine)}`,
   );
