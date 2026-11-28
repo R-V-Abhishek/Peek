@@ -2,7 +2,7 @@
   "name": "peek",
   "private": true,
   "license": "MIT",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Circle to Search for Zen and Firefox: select any part of the page and search it",
   "scripts": {
     "dev": "web-ext run --firefox=/Applications/Zen.app/Contents/MacOS/zen",
