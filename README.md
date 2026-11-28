@@ -65,6 +65,12 @@ git tag v0.1.0 && git push origin v0.1.0
 
 The Release workflow checks that the tag matches the manifest version, lints, builds, and attaches the zip to a GitHub release.
 
+If the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` are set (from [AMO API keys](https://addons.mozilla.org/developers/addon/api/key/)), it also submits the version to addons.mozilla.org for review. Listing metadata lives in `amo-metadata.json`. To submit by hand:
+
+```sh
+WEB_EXT_API_KEY=... WEB_EXT_API_SECRET=... pnpm sign
+```
+
 To load the extension by hand, open `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on* → `manifest.json`.
 
 Layout:
