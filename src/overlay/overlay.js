@@ -5,8 +5,10 @@
 
   const CLICK_SLOP = 4; // px of movement that still counts as a click
   const MIN_SIZE = 8; // px; smaller drags are ignored
+  const GRAB = { mouse: 8, touch: 24 }; // px around an edge that grabs it to resize
   const MAX_EDGE = 2048; // px; longest side of the uploaded crop
   const IS_MAC = /Mac/.test(navigator.platform);
+  const IS_TOUCH = matchMedia("(pointer: coarse)").matches;
 
   const CSS = `
 :host { all: initial; }
@@ -57,6 +59,13 @@
 .motion .sel.sending { animation: pulse 220ms cubic-bezier(.2,.9,.3,1.4) both; }
 @keyframes pulse { 50% { transform: scale(1.025); } 100% { transform: scale(1); } }
 
+.handle {
+  position: absolute; display: none; width: 14px; height: 14px; margin: -7px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 2px var(--violet), 0 1px 6px rgb(0 0 0 / 0.4);
+}
+.adjust .handle { display: block; }
+.nw { left: 0; top: 0; } .ne { left: 100%; top: 0; } .sw { left: 0; top: 100%; } .se { left: 100%; top: 100%; }
+
 .closing { transition: opacity 200ms ease 120ms; opacity: 0; }
 
 .pill {
@@ -91,6 +100,14 @@ button.primary { color: #fff; background: linear-gradient(120deg, var(--violet),
 button.primary:hover { filter: brightness(1.08); }
 button svg { width: 15px; height: 15px; }
 
+.close {
+  top: 14px; right: 14px; padding: 4px; cursor: default; opacity: 0; transition: opacity 180ms ease;
+}
+.close.on { opacity: 1; }
+.close button { padding: 8px; }
+.close svg { width: 18px; height: 18px; }
+.has-sel .close, .closing .close { opacity: 0; pointer-events: none; }
+
 .toast {
   left: 50%; bottom: 28px; transform: translateX(-50%); padding: 9px 16px; opacity: 0;
   pointer-events: none; transition: opacity 160ms ease;
@@ -99,6 +116,7 @@ button svg { width: 15px; height: 15px; }
 `;
 
   const ICON_SEARCH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>`;
+  const ICON_CLOSE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
   const ICON_COPY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></svg>`;
 
   // Animate the ring's conic angle. @property is ignored inside shadow roots, so register globally.
@@ -177,16 +195,19 @@ button svg { width: 15px; height: 15px; }
     shot.src = shotUrl;
     const [bitmap] = await Promise.all([createImageBitmap(dataUrlToBlob(shotUrl)), shot.decode()]);
 
-    // Fit the screenshot into the viewport. On normal pages it fills it exactly.
+    // On desktop the screenshot matches the viewport exactly. Firefox for Android also captures the
+    // area behind the dynamic toolbar below the viewport, so in a page fill the width, anchor at the
+    // top and let the extra hang off the bottom. The fallback tab shows the whole screenshot instead.
     const vw = innerWidth;
     const vh = innerHeight;
-    const fit = Math.min(vw / shot.naturalWidth, vh / shot.naturalHeight);
+    const contain = options.contain === true || shot.naturalHeight * (vw / shot.naturalWidth) < vh;
+    const fit = contain ? Math.min(vw / shot.naturalWidth, vh / shot.naturalHeight) : vw / shot.naturalWidth;
     const display = {
       w: shot.naturalWidth * fit,
       h: shot.naturalHeight * fit,
     };
     display.x = (vw - display.w) / 2;
-    display.y = (vh - display.h) / 2;
+    display.y = contain ? (vh - display.h) / 2 : 0;
     const scale = 1 / fit; // display px → screenshot px
 
     const targets = options.targets === false ? [] : collectTargets();
@@ -199,13 +220,20 @@ button svg { width: 15px; height: 15px; }
     const root = document.createElement("div");
     root.className = `root${wantsMotion(settings.motion) ? " motion" : ""}`;
     const altKey = IS_MAC ? "⌥" : "Alt";
+    // Touch devices have no Alt or Esc: the close button cancels instead.
+    const hintParts = [
+      "<span><b>Drag</b> to search</span>",
+      ...(targets.length ? [`<span><b>${IS_TOUCH ? "Tap" : "Click"}</b> an image</span>`] : []),
+      ...(IS_TOUCH ? [] : [`<span>hold <kbd>${altKey}</kbd> to copy</span>`, "<span><kbd>Esc</kbd></span>"]),
+    ];
     // Static markup only (no page data); parsed off-document instead of innerHTML.
     const markup = `
       <div class="dim"></div>
       <div class="shimmer"></div>
       <div class="target"></div>
-      <div class="sel"><div class="ring"></div></div>
-      <div class="pill hint"><span><b>Drag</b> to search</span>${targets.length ? '<span class="dot"></span><span><b>Click</b> an image</span>' : ""}<span class="dot"></span><span>hold <kbd>${altKey}</kbd> to copy</span><span class="dot"></span><span><kbd>Esc</kbd></span></div>
+      <div class="sel"><div class="ring"></div><i class="handle nw"></i><i class="handle ne"></i><i class="handle sw"></i><i class="handle se"></i></div>
+      <div class="pill hint">${hintParts.join('<span class="dot"></span>')}</div>
+      <div class="pill close"><button data-act="close" aria-label="Cancel" title="Cancel">${ICON_CLOSE}</button></div>
       <div class="pill bar"><button class="primary" data-act="search">${ICON_SEARCH}Search</button><button data-act="copy">${ICON_COPY}Copy</button></div>
       <div class="pill toast"></div>`;
     root.append(...new DOMParser().parseFromString(markup, "text/html").body.childNodes);
@@ -221,10 +249,15 @@ button svg { width: 15px; height: 15px; }
     const hint = $(".hint");
     const bar = $(".bar");
     const toast = $(".toast");
-    requestAnimationFrame(() => hint.classList.add("on"));
+    const closeEl = $(".close");
+    requestAnimationFrame(() => {
+      hint.classList.add("on");
+      closeEl.classList.add("on");
+    });
     const hintTimer = setTimeout(() => hint.classList.remove("on"), 3200);
 
-    let drag = null; // {x0, y0, moved}
+    // mode "new" draws a selection; "move"/"resize" adjust the one shown with the Search / Copy bar.
+    let drag = null; // {mode, x0, y0, moved, start, edges}
     let rect = null; // current selection in viewport px
     let busy = false;
 
@@ -244,7 +277,8 @@ button svg { width: 15px; height: 15px; }
 
     function clearSelection() {
       rect = null;
-      root.classList.remove("has-sel");
+      root.classList.remove("has-sel", "adjust");
+      root.style.cursor = "";
       bar.classList.remove("on");
     }
 
@@ -323,6 +357,7 @@ button svg { width: 15px; height: 15px; }
     }
 
     function showBar(r) {
+      root.classList.add("adjust");
       bar.classList.add("on");
       const bw = bar.offsetWidth;
       const bh = bar.offsetHeight;
@@ -342,12 +377,66 @@ button svg { width: 15px; height: 15px; }
       if (act === "copy") doCopy(rect);
     });
 
+    closeEl.addEventListener("pointerdown", (e) => e.stopPropagation());
+    closeEl.addEventListener("click", () => busy || close());
+
+    // Which part of the adjustable selection is under the pointer: edges to resize, "move", or null.
+    function grabAt(x, y, pointerType) {
+      if (!rect || !root.classList.contains("adjust")) return null;
+      const tol = pointerType === "mouse" ? GRAB.mouse : GRAB.touch;
+      const right = rect.x + rect.w;
+      const bottom = rect.y + rect.h;
+      if (x < rect.x - tol || x > right + tol || y < rect.y - tol || y > bottom + tol) return null;
+      let l = Math.abs(x - rect.x) <= tol;
+      let r = Math.abs(x - right) <= tol;
+      let t = Math.abs(y - rect.y) <= tol;
+      let b = Math.abs(y - bottom) <= tol;
+      if (l && r) [l, r] = [x - rect.x < right - x, x - rect.x >= right - x];
+      if (t && b) [t, b] = [y - rect.y < bottom - y, y - rect.y >= bottom - y];
+      if (l || r || t || b) return { l, r, t, b };
+      return x > rect.x && x < right && y > rect.y && y < bottom ? "move" : null;
+    }
+
+    function grabCursor(grab) {
+      if (!grab) return "";
+      if (grab === "move") return "move";
+      if ((grab.l && grab.t) || (grab.r && grab.b)) return "nwse-resize";
+      if ((grab.r && grab.t) || (grab.l && grab.b)) return "nesw-resize";
+      return grab.l || grab.r ? "ew-resize" : "ns-resize";
+    }
+
+    function adjusted(dx, dy) {
+      const s = drag.start;
+      if (drag.mode === "move") {
+        return {
+          x: Math.min(Math.max(display.x, s.x + dx), display.x + display.w - s.w),
+          y: Math.min(Math.max(display.y, s.y + dy), display.y + display.h - s.h),
+          w: s.w,
+          h: s.h,
+        };
+      }
+      const { l, r, t, b } = drag.edges;
+      const x1 = s.x + (l ? dx : 0);
+      const x2 = s.x + s.w + (r ? dx : 0);
+      const y1 = s.y + (t ? dy : 0);
+      const y2 = s.y + s.h + (b ? dy : 0);
+      return clamp({ x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) });
+    }
+
     root.addEventListener("pointerdown", (e) => {
       if (busy) return;
       if (e.button === 2) return close();
       if (e.button !== 0) return;
       root.setPointerCapture(e.pointerId);
-      drag = { x0: e.clientX, y0: e.clientY, moved: false };
+      const grab = grabAt(e.clientX, e.clientY, e.pointerType);
+      drag = {
+        mode: grab === "move" ? "move" : grab ? "resize" : "new",
+        x0: e.clientX,
+        y0: e.clientY,
+        moved: false,
+        start: rect,
+        edges: grab,
+      };
       clearTimeout(hintTimer);
       hint.classList.remove("on");
       bar.classList.remove("on");
@@ -356,7 +445,10 @@ button svg { width: 15px; height: 15px; }
     root.addEventListener("pointermove", (e) => {
       if (busy) return;
       if (!drag) {
-        if (rect) return;
+        if (rect) {
+          root.style.cursor = grabCursor(grabAt(e.clientX, e.clientY, e.pointerType));
+          return;
+        }
         const t = targetAt(targets, e.clientX, e.clientY);
         if (t) place(targetEl, t);
         targetEl.classList.toggle("on", Boolean(t));
@@ -367,6 +459,11 @@ button svg { width: 15px; height: 15px; }
       if (!drag.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
       drag.moved = true;
       targetEl.classList.remove("on");
+      if (drag.mode !== "new") {
+        showSelection(adjusted(dx, dy));
+        return;
+      }
+      root.classList.remove("adjust");
       showSelection(clamp({
         x: Math.min(drag.x0, e.clientX),
         y: Math.min(drag.y0, e.clientY),
@@ -377,8 +474,14 @@ button svg { width: 15px; height: 15px; }
 
     root.addEventListener("pointerup", (e) => {
       if (!drag || busy) return;
-      const { moved } = drag;
+      const { mode, moved, start } = drag;
       drag = null;
+      if (mode !== "new") {
+        // Tapping the selection or an edge keeps it; too small a result restores the previous one.
+        if (!moved || rect.w < MIN_SIZE || rect.h < MIN_SIZE) showSelection(start);
+        showBar(rect);
+        return;
+      }
       if (moved) {
         if (rect && rect.w >= MIN_SIZE && rect.h >= MIN_SIZE) finish(rect, e.altKey);
         else clearSelection();

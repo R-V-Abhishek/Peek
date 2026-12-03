@@ -48,7 +48,7 @@ async function startPeek(tab) {
       url: browser.runtime.getURL(`src/capture/capture.html?id=${id}`),
       index: tab.index + 1,
       windowId: tab.windowId,
-      openerTabId: tab.id,
+      ...((await peekCanSetOpener) && { openerTabId: tab.id }),
     });
   }
 }
@@ -81,53 +81,58 @@ browser.runtime.onMessage.addListener((message, sender) => {
 
 // ---- Triggers ----
 
-browser.commands.onCommand.addListener(async (command, tab) => {
-  if (command !== "peek") return;
-  await startPeek(tab ?? (await activeTab()));
-});
+// Firefox for Android has no commands or contextMenus API; there the action is the only trigger.
+if (browser.commands) {
+  browser.commands.onCommand.addListener(async (command, tab) => {
+    if (command !== "peek") return;
+    await startPeek(tab ?? (await activeTab()));
+  });
+}
 
 browser.action.onClicked.addListener((tab) => startPeek(tab));
 
 // ---- Context menus ----
 
-async function buildMenus() {
-  await browser.contextMenus.removeAll();
-  const { engine } = await peekLoadSettings();
-  browser.contextMenus.create({
-    id: "peek-page",
-    title: "Search with Peek",
-    contexts: ["page", "image", "link", "selection", "video", "frame", "editable"],
-  });
-  for (const [id, def] of Object.entries(PEEK_ENGINES)) {
+if (browser.contextMenus) {
+  async function buildMenus() {
+    await browser.contextMenus.removeAll();
+    const { engine } = await peekLoadSettings();
     browser.contextMenus.create({
-      id: `engine:${id}`,
-      title: def.label,
-      type: "radio",
-      checked: id === engine,
-      contexts: ["action"],
+      id: "peek-page",
+      title: "Search with Peek",
+      contexts: ["page", "image", "link", "selection", "video", "frame", "editable"],
     });
+    for (const [id, def] of Object.entries(PEEK_ENGINES)) {
+      browser.contextMenus.create({
+        id: `engine:${id}`,
+        title: def.label,
+        type: "radio",
+        checked: id === engine,
+        contexts: ["action"],
+      });
+    }
+    browser.contextMenus.create({ id: "sep", type: "separator", contexts: ["action"] });
+    browser.contextMenus.create({ id: "peek-settings", title: "Settings", contexts: ["action"] });
   }
-  browser.contextMenus.create({ id: "sep", type: "separator", contexts: ["action"] });
-  browser.contextMenus.create({ id: "peek-settings", title: "Settings", contexts: ["action"] });
+
+  browser.runtime.onInstalled.addListener(buildMenus);
+  browser.runtime.onStartup.addListener(buildMenus);
+
+  browser.contextMenus.onClicked.addListener(async (info, tab) => {
+    if (info.menuItemId === "peek-page") {
+      await startPeek(tab);
+    } else if (info.menuItemId === "peek-settings") {
+      await browser.runtime.openOptionsPage();
+    } else if (typeof info.menuItemId === "string" && info.menuItemId.startsWith("engine:")) {
+      await browser.storage.sync.set({ engine: info.menuItemId.slice("engine:".length) });
+    }
+  });
+
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync" || !changes.engine) return;
+    const selected = changes.engine.newValue ?? PEEK_DEFAULT_ENGINE;
+    for (const id of Object.keys(PEEK_ENGINES)) {
+      browser.contextMenus.update(`engine:${id}`, { checked: id === selected });
+    }
+  });
 }
-
-browser.runtime.onInstalled.addListener(buildMenus);
-browser.runtime.onStartup.addListener(buildMenus);
-
-browser.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === "peek-page") {
-    await startPeek(tab);
-  } else if (info.menuItemId === "peek-settings") {
-    await browser.runtime.openOptionsPage();
-  } else if (typeof info.menuItemId === "string" && info.menuItemId.startsWith("engine:")) {
-    await browser.storage.sync.set({ engine: info.menuItemId.slice("engine:".length) });
-  }
-});
-
-browser.storage.onChanged.addListener((changes, area) => {
-  if (area !== "sync" || !changes.engine) return;
-  const selected = changes.engine.newValue ?? PEEK_DEFAULT_ENGINE;
-  for (const id of Object.keys(PEEK_ENGINES)) {
-    browser.contextMenus.update(`engine:${id}`, { checked: id === selected });
-  }
-});

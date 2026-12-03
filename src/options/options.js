@@ -17,9 +17,13 @@ browser.storage.onChanged.addListener((_, area) => area === "sync" && render());
 
 (async () => {
   await render();
+  const button = document.getElementById("shortcut");
+  if (!browser.commands) {
+    button.closest(".row").style.display = "none"; // Firefox for Android has no keyboard shortcuts.
+    return;
+  }
   const [command] = (await browser.commands.getAll()).filter((c) => c.name === "peek");
   document.getElementById("shortcut-key").textContent = command?.shortcut || "Not set";
-  const button = document.getElementById("shortcut");
   if (browser.commands.openShortcutSettings) {
     button.addEventListener("click", () => browser.commands.openShortcutSettings());
   } else {

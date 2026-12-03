@@ -10,6 +10,7 @@
   const settings = await peekLoadSettings();
   await window.__peek.start(shot, settings, {
     targets: false,
+    contain: true,
     closeAfterSearch: true,
     onClose: closeTab,
   });

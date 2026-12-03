@@ -4,21 +4,22 @@ Maintainer notes for Peek. Compatibility facts come from MDN's
 [browser-compat-data](https://github.com/mdn/browser-compat-data) (checked 2026-11-28) and the
 Extension Workshop guide [Developing extensions for Firefox for Android](https://extensionworkshop.com/documentation/develop/developing-extensions-for-firefox-for-android/).
 
-## 1. Android status: not ready yet
+## 1. Android status: supported since 0.1.3
 
-Peek won't work on Firefox for Android as it is now. Fix these before testing on a phone:
+Tested on Firefox for Android 161 (Release). What changed to make it work:
 
-| Problem | Where | Effect on Android |
-| --- | --- | --- |
-| `browser.commands` doesn't exist on Android | [background.js:84](../src/background.js#L84) | The top-level `addListener` throws, so the background script stops there. `action.onClicked` (line 89), menus and storage listeners never register, and Peek does nothing. |
-| `browser.contextMenus` doesn't exist on Android | [background.js:94-131](../src/background.js#L94-L131) | It would throw too, even after the line 84 fix. |
-| `browser.commands.getAll()` in settings | [options.js:20](../src/options/options.js#L20) | The settings page fails to load. |
-| No touch way to cancel | [overlay.js:397-403](../src/overlay/overlay.js#L397-L403) | Cancelling needs Esc or right-click. A phone has neither, so you're stuck on the frozen page. Add a cancel button to the bar. |
-| Hint pill mentions keyboard keys | [overlay.js:208](../src/overlay/overlay.js#L208) | It shows "hold Alt" and "Esc", which mean nothing on a phone. |
-| No `gecko_android` in the manifest | [manifest.json](../manifest.json) | AMO treats the add-on as desktop-only and doesn't offer it on Android. Add `"gecko_android": {}` under `browser_specific_settings` only after testing on a device. |
+| Android difference | How Peek handles it |
+| --- | --- |
+| No `browser.commands` or `browser.contextMenus` | [background.js](../src/background.js) and [options.js](../src/options/options.js) register them only if present. The toolbar action (menu → Extensions → Peek) is the only trigger, and the settings page hides the Shortcut row. |
+| `tabs.create` rejects `openerTabId` | [opener.js](../src/opener.js) sets it only when `runtime.getPlatformInfo().os` isn't `android`. |
+| `captureVisibleTab` also captures the area behind the dynamic toolbar, below the viewport (e.g. 1260×2642 for a 546×1070 viewport at DPR 2.31) | In a page the overlay fills the viewport width and anchors the screenshot at the top, so the frozen frame lines up with the page. The fallback tab still fits the whole screenshot. Checked with the toolbar at the top only. |
+| No Esc, right-click or Alt | The overlay has a ✕ cancel button and a touch hint without keys. |
+| A finger rarely draws the box right first time | *On release* defaults to *Adjust, then Search / Copy* on Android: drag the edges or corners, then tap Search. |
 
-The fix: guard the desktop-only APIs (`if (browser.commands)`, `if (browser.contextMenus)`) and keep `action.onClicked`
-as the trigger on Android.
+`gecko_android` in [manifest.json](../manifest.json) makes AMO offer Peek on Android.
+
+From the phone, Peek's own work from tapping Search to the upload starting took 142 ms (1158×729 px crop, 220 KB PNG). The
+rest of the wait is the upload and Google Lens.
 
 What Android does support (Firefox for Android version in brackets):
 
@@ -34,7 +35,7 @@ What Android does support (Firefox for Android version in brackets):
 | `commands` (keyboard shortcuts) | **no** |
 | `contextMenus` / `menus` | **no** |
 
-The overlay uses pointer events with `touch-action: none`, so drag-to-select should work with a finger. Confirm on a device.
+The overlay uses pointer events with `touch-action: none`; drag-to-select, tap-an-image and resizing work with a finger (checked on a device).
 
 ## 2. Testing on Firefox for Android
 
@@ -73,14 +74,15 @@ the command running; Ctrl+C removes the extension.
 - [ ] Tapping an image selects the whole image.
 - [ ] Search opens Lens results in a new tab, and the upload isn't rejected.
 - [ ] *Copy* button copies the PNG (clipboard permissions vary on mobile).
-- [ ] The overlay can be cancelled by touch (needs the fix above).
+- [ ] The ✕ button cancels the overlay.
+- [ ] Dragging the box's edges, corners and inside resizes and moves it before Search.
 - [ ] Restricted pages (`about:`, AMO, PDF viewer) fall back to the capture tab.
 - [ ] Settings page opens (Extensions → Peek → Settings) and the engine change persists.
 - [ ] Rotating the phone or zooming the page while frozen doesn't misalign the crop.
 
 ### Installing permanently on a phone
 
-- **After AMO approval** with `gecko_android` set: install from addons.mozilla.org in Firefox for Android like any add-on.
+- From 0.1.3 (`gecko_android` set): install from addons.mozilla.org in Firefox for Android like any add-on.
 - **Before that:** Extension Workshop describes a hidden "Install add-on from file" option (Settings → About Firefox → tap the
   logo 5 times). It needs a **signed** `.xpi`, so get one first, e.g. with `web-ext sign --channel=unlisted`. I haven't
   checked which Firefox editions show this option.
@@ -111,7 +113,8 @@ the command running; Ctrl+C removes the extension.
    - **By hand:** Developer Hub → Peek → *Upload New Version* → upload the zip from the GitHub release. No source code is
      needed, because there's no build step.
    - **Automatically:** set the two repo secrets below once, and the Release workflow runs `pnpm sign`
-     (`web-ext sign --channel=listed`, metadata from `amo-metadata.json`) on every tag.
+     (`web-ext sign --channel=listed`) on every tag. `web-ext sign` sends `amo-metadata.json` with every version and
+     overwrites the listing fields it contains, so the file holds only the license; edit the listing on AMO.
 6. After AMO review passes, users get the update within about a day.
 
 ### Turning on automatic AMO submission

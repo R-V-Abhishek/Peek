@@ -6,9 +6,11 @@
 
 ## Install
 
-Peek isn't on addons.mozilla.org yet, so the release builds are **unsigned**.
+Install Peek from [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/peek-circle-to-search/), on desktop or Firefox for Android. It updates automatically.
 
-1. Download `peek-<version>.zip` from the [latest release](https://github.com/R-V-Abhishek/Peek/releases/latest).
+The zips on the [GitHub releases](https://github.com/R-V-Abhishek/Peek/releases/latest) are **unsigned** builds for testing:
+
+1. Download `peek-<version>.zip`.
 2. Open `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on* → pick the zip. Temporary add-ons are removed when the browser restarts.
 
 Browsers that allow unsigned add-ons (Firefox Developer Edition, Nightly, ESR) can install it permanently: set `xpinstall.signatures.required` to `false` in `about:config`, then use *Install Add-on From File* in `about:addons`.
@@ -23,7 +25,12 @@ Default shortcut: **⌘⇧Y** on macOS, **Alt+Shift+Y** elsewhere. You can chang
 - The screen freezes. **Drag** a rectangle, or **click an image** to take all of it.
 - Release to search. Results open in a tab next to the current one.
 - Hold **⌥ / Alt** while releasing to copy the selection as a PNG.
-- **Esc** or right-click cancels.
+- **Esc**, right-click or the **✕** button cancels.
+- With *On release → Adjust, then Search / Copy* in settings, the box stays editable: drag its edges or corners to resize, drag inside to move, then press *Search* or *Copy*.
+
+### Firefox for Android
+
+Open the browser menu → *Extensions* → *Peek — search a region* (Android has no keyboard shortcuts or context menus). Drag with a finger or tap an image, adjust the box, then tap *Search*. Adjust-then-search is the default on Android; tap ✕ to cancel.
 
 ## Search engines
 
@@ -65,7 +72,7 @@ git tag v0.1.0 && git push origin v0.1.0
 
 The Release workflow checks that the tag matches the manifest version, lints, builds, and attaches the zip to a GitHub release.
 
-If the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` are set (from [AMO API keys](https://addons.mozilla.org/developers/addon/api/key/)), it also submits the version to addons.mozilla.org for review. Listing metadata lives in `amo-metadata.json`. To submit by hand:
+If the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` are set (from [AMO API keys](https://addons.mozilla.org/developers/addon/api/key/)), it also submits the version to addons.mozilla.org for review. `amo-metadata.json` holds only the per-version license: `web-ext sign` sends it with every version, so listing details (summary, categories) are edited on AMO, not here. To submit by hand:
 
 ```sh
 WEB_EXT_API_KEY=... WEB_EXT_API_SECRET=... pnpm sign
