@@ -1,5 +1,5 @@
 // Firefox for Android rejects tabs.create's openerTabId.
-const peekCanSetOpener = browser.runtime.getPlatformInfo().then((info) => info.os !== "android");
+const peekCanSetOpener = peekOs.then((os) => os !== "android");
 
 // Where results open. Kept isolated so a split-view mode can replace it
 // once Firefox/Zen expose a split-view extension API.

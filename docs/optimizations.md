@@ -1,7 +1,7 @@
 # Optimization opportunities
 
-Where Peek could get faster, and what is known about each. Measure before changing anything: only the search
-handoff has been timed so far.
+Where Peek could get faster, and what is known about each. Measure before changing anything (see
+[How to measure](#how-to-measure)).
 
 ## What has been measured
 
@@ -37,29 +37,57 @@ A photo-like crop compresses far better as JPEG (or WebP, if the engines accept 
 Bing's field takes base64 text (`encoding: "base64"` in [engines.js](../src/engines.js)), so its upload is about a third
 larger than the image. That is the endpoint's format, not something Peek can drop.
 
-### 2. Time to open the overlay (not measured)
+### 2. Time to open the overlay
 
-Before the overlay appears, [background.js](../src/background.js) `startPeek()`:
+Measured on the same phone (Firefox for Android 161, 2026-12-09, Wikipedia *Cat* article, median of 4–6 runs, from
+the action click to the overlay's first frame):
 
-1. captures the whole viewport as PNG (`captureVisibleTab`, 1260×2642 px on the test phone),
-2. injects `overlay.js`, then passes the PNG data URL into the page as an argument,
-3. decodes it twice in `start()`: once into an `<img>` for display and once into an `ImageBitmap` for cropping, after
-   converting base64 to bytes in a JavaScript loop.
+| Step | Before | After |
+| --- | --- | --- |
+| `captureVisibleTab` as PNG (1260×2642 px, 1.7 MB data URL) | 159 ms | 144 ms |
+| Inject `overlay.js` | 12 ms | 0 ms (runs during the capture) |
+| `executeScript` call that passes the screenshot into the page | 59 ms | 57 ms |
+| Decode the screenshot | 46 ms | 30 ms |
+| Collect image targets and show the overlay | 4 ms | 4 ms |
+| **Click → overlay visible** | **285 ms** | **246 ms** |
 
-Ideas, all unmeasured:
+The capture varies with the page (99 ms on a plain page, 159 ms on the *Cat* article), so it is likely PNG encoding.
 
-- Capture as JPEG at high quality if PNG encoding dominates (costs some crop quality, including for *Copy*).
-- Decode once, e.g. show the `ImageBitmap` on a canvas instead of an `<img>`.
-- Inject the overlay script and start it in one `executeScript` call.
+Done:
 
-Measure first: log `Date.now()` at the action click, after capture, after injection and when the overlay is visible,
-the same way the search handoff was timed.
+- [background.js](../src/background.js) `startPeek()` injects `overlay.js` and loads settings while the capture runs.
+  The script only defines `window.__peek`, so it can't appear in the screenshot. `runtime.getPlatformInfo()` is asked
+  once per page instead of on every settings load.
+- `start()` in [overlay.js](../src/overlay/overlay.js) decodes the screenshot once into an `ImageBitmap`, draws it on
+  a canvas for display, and converts base64 with `Uint8Array.fromBase64` instead of a JavaScript loop.
 
-### 3. Image targets on heavy pages (not measured)
+Still open: capturing as JPEG. Measured in the background on the same page, five captures each:
 
-`collectTargets()` in [overlay.js](../src/overlay/overlay.js) calls `getBoundingClientRect()` on up to 400
-images, videos, canvases and SVGs when the overlay opens. On image-heavy pages this forces layout work at the moment
-of freezing. Only worth changing if timing shows it.
+| Format | Capture | Data URL | Decode |
+| --- | --- | --- | --- |
+| PNG | 130–135 ms | 1711 KB | 37 ms |
+| JPEG, quality 92 | 80–84 ms | 847 KB | 29 ms |
+| JPEG, quality 85 | 65–74 ms | 552 KB | 23 ms |
+
+A smaller data URL should also shorten the `executeScript` hop. The cost is JPEG artifacts in every crop, including
+*Copy*.
+
+### 3. Image targets on heavy pages: not worth doing
+
+`collectTargets()` in [overlay.js](../src/overlay/overlay.js) took 1–2 ms on every page tried on the phone (one 22 ms
+and one 46 ms outlier on the first run after loading). Mobile Wikipedia and Commons pages exposed only 0–6 targets,
+so a page with hundreds of images is still untested, but nothing so far justifies moving it off the freeze.
+
+## How to measure
+
+Development installs (`web-ext run`, *Load Temporary Add-on*) record timing marks; AMO builds don't. Each mark is
+a `storage.session` key `timing:<ms>:<label>` written by the background, and the desktop background console also logs
+`Peek timing <label> <ms>`. On Android, console output doesn't reach `adb logcat` on Release builds: read the keys over
+remote debugging instead, for example by evaluating `browser.storage.session.get(null)` in the background through
+`about:debugging`.
+
+Marks, in order: `click`, `captured`, `injected`, `overlay-start`, `decoded`, `targets(n)`, `visible`,
+`search-tapped`, `encoded(type WxH bytes)`, `search-received`, `tab-opened`, `upload-loaded`, `image-read`, `submit`.
 
 ## Not worth doing
 

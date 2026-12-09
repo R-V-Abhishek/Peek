@@ -11,6 +11,12 @@ async function notify(message) {
   });
 }
 
+// storage.session, because the event page unloads when idle. One key per mark so concurrent marks don't race.
+peekRecordTiming = (label, at) => {
+  console.info(`Peek timing ${label} ${at}`);
+  return browser.storage.session.set({ [`timing:${at}:${label}`]: at });
+};
+
 function newId() {
   return crypto.randomUUID();
 }
@@ -20,7 +26,21 @@ async function activeTab() {
   return tab;
 }
 
+// Firefox reports per-frame injection failures in result.error instead of rejecting.
+async function inject(tab, details) {
+  const [result] = await browser.scripting.executeScript({ target: { tabId: tab.id }, ...details });
+  if (!result || result.error) throw result?.error ?? new Error("injection returned no result");
+}
+
 async function startPeek(tab) {
+  peekMark("click");
+  // Inject the overlay script and load settings while the screenshot is taken. The script only defines
+  // window.__peek and draws nothing until start(), so it can't show up in the capture.
+  const injected = inject(tab, { files: ["src/overlay/overlay.js"] }).then(
+    () => null,
+    (error) => error,
+  );
+  const settings = peekLoadSettings();
   let shot;
   try {
     shot = await browser.tabs.captureVisibleTab(tab.windowId, { format: "png" });
@@ -29,16 +49,13 @@ async function startPeek(tab) {
     await notify(RESTRICTED_MESSAGE);
     return;
   }
-  const settings = await peekLoadSettings();
+  peekMark("captured");
 
-  // Firefox reports per-frame injection failures in result.error instead of rejecting.
-  const inject = async (details) => {
-    const [result] = await browser.scripting.executeScript({ target: { tabId: tab.id }, ...details });
-    if (!result || result.error) throw result?.error ?? new Error("injection returned no result");
-  };
   try {
-    await inject({ files: ["src/overlay/overlay.js"] });
-    await inject({ func: (s, cfg) => window.__peek.start(s, cfg), args: [shot, settings] });
+    const injectError = await injected;
+    if (injectError) throw injectError;
+    peekMark("injected");
+    await inject(tab, { func: (s, cfg) => window.__peek.start(s, cfg), args: [shot, await settings] });
   } catch (error) {
     // Restricted page (about:, AMO, PDF viewer, reader view): select on the screenshot in our own tab.
     console.info("Peek: overlay injection blocked, using fallback tab", error.message);
@@ -54,9 +71,11 @@ async function startPeek(tab) {
 }
 
 async function search(dataUrl, engine, senderTab, closeSender) {
+  peekMark("search-received");
   const id = newId();
   await browser.storage.session.set({ [`img:${id}`]: dataUrl });
   await peekOpenResults(senderTab, id, engine);
+  peekMark("tab-opened");
   if (closeSender && senderTab) await browser.tabs.remove(senderTab.id);
 }
 
@@ -72,6 +91,8 @@ browser.runtime.onMessage.addListener((message, sender) => {
       return search(message.dataUrl, message.engine, sender.tab, message.closeSender === true);
     case "take":
       return take(message.key);
+    case "timing":
+      return peekTiming.then((on) => on && peekRecordTiming(message.label, message.at));
     case "openOptions":
       return browser.runtime.openOptionsPage();
     default:

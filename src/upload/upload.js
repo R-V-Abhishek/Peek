@@ -1,5 +1,6 @@
 // Receives the cropped image and hands it to the engine via a top-level form POST,
 // so the engine's own cookies/session apply. Shows engine alternatives on failure.
+peekMark("upload-loaded");
 const params = new URLSearchParams(location.search);
 const imageId = params.get("id");
 const engineId = params.get("engine") in PEEK_ENGINES ? params.get("engine") : PEEK_DEFAULT_ENGINE;
@@ -38,6 +39,7 @@ function submit(dataUrl, id) {
   }
   form.append(input);
   document.body.append(form);
+  peekMark("submit");
   form.submit();
 }
 
@@ -76,6 +78,7 @@ function showFallback(dataUrl, message) {
       }
     }
   }
+  peekMark("image-read");
   if (!dataUrl) {
     document.querySelector(".status").textContent = "Nothing to search. Start a new Peek.";
     document.querySelector(".orb").classList.add("idle");

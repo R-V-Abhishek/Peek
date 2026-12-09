@@ -172,10 +172,7 @@ button svg { width: 15px; height: 15px; }
   function dataUrlToBlob(dataUrl) {
     const comma = dataUrl.indexOf(",");
     const type = dataUrl.slice(5, dataUrl.indexOf(";"));
-    const binary = atob(dataUrl.slice(comma + 1));
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return new Blob([bytes], { type });
+    return new Blob([Uint8Array.fromBase64(dataUrl.slice(comma + 1))], { type });
   }
 
   function blobToDataUrl(blob) {
@@ -189,28 +186,36 @@ button svg { width: 15px; height: 15px; }
 
   async function start(shotUrl, settings, options = {}) {
     if (session) return;
-    // <img> shows the frozen frame; the ImageBitmap (decoded from bytes) is what we crop.
-    // Drawing the <img> from a content script would taint the canvas in Firefox.
-    const shot = new Image();
-    shot.src = shotUrl;
-    const [bitmap] = await Promise.all([createImageBitmap(dataUrlToBlob(shotUrl)), shot.decode()]);
+    // Mirrors peekMark() in settings.js, which isn't loaded in content scripts.
+    const mark = (label) =>
+      settings.timing && browser.runtime.sendMessage({ type: "timing", label, at: Date.now() }).catch(() => {});
+    mark("overlay-start");
+    // Decode once: the ImageBitmap is shown on a canvas and cropped from. (Decoding from bytes, not an <img>,
+    // keeps crops untainted in a content script.)
+    const bitmap = await createImageBitmap(dataUrlToBlob(shotUrl));
+    const shot = document.createElement("canvas");
+    shot.width = bitmap.width;
+    shot.height = bitmap.height;
+    shot.getContext("2d").drawImage(bitmap, 0, 0);
+    mark("decoded");
 
     // On desktop the screenshot matches the viewport exactly. Firefox for Android also captures the
     // area behind the dynamic toolbar below the viewport, so in a page fill the width, anchor at the
     // top and let the extra hang off the bottom. The fallback tab shows the whole screenshot instead.
     const vw = innerWidth;
     const vh = innerHeight;
-    const contain = options.contain === true || shot.naturalHeight * (vw / shot.naturalWidth) < vh;
-    const fit = contain ? Math.min(vw / shot.naturalWidth, vh / shot.naturalHeight) : vw / shot.naturalWidth;
+    const contain = options.contain === true || bitmap.height * (vw / bitmap.width) < vh;
+    const fit = contain ? Math.min(vw / bitmap.width, vh / bitmap.height) : vw / bitmap.width;
     const display = {
-      w: shot.naturalWidth * fit,
-      h: shot.naturalHeight * fit,
+      w: bitmap.width * fit,
+      h: bitmap.height * fit,
     };
     display.x = (vw - display.w) / 2;
     display.y = contain ? (vh - display.h) / 2 : 0;
     const scale = 1 / fit; // display px → screenshot px
 
     const targets = options.targets === false ? [] : collectTargets();
+    mark(`targets(${targets.length})`);
 
     const host = document.createElement("peek-overlay");
     host.setAttribute("style", "all: initial; position: fixed; inset: 0; z-index: 2147483647;");
@@ -251,6 +256,7 @@ button svg { width: 15px; height: 15px; }
     const toast = $(".toast");
     const closeEl = $(".close");
     requestAnimationFrame(() => {
+      mark("visible");
       hint.classList.add("on");
       closeEl.classList.add("on");
     });
@@ -297,7 +303,9 @@ button svg { width: 15px; height: 15px; }
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-      return canvas.convertToBlob({ type: "image/png" });
+      const blob = await canvas.convertToBlob({ type: "image/png" });
+      mark(`encoded(${blob.type} ${canvas.width}x${canvas.height} ${blob.size}B)`);
+      return blob;
     }
 
     function close(delay = 0) {
@@ -319,6 +327,7 @@ button svg { width: 15px; height: 15px; }
     async function doSearch(r) {
       busy = true;
       selEl.classList.add("sending");
+      mark("search-tapped");
       try {
         const dataUrl = await blobToDataUrl(await crop(r));
         await browser.runtime.sendMessage({
