@@ -22,6 +22,7 @@ Requires Firefox 142 or newer (or a Zen build based on it).
 Default shortcut: **⌘⇧Y** on macOS, **Alt+Shift+Y** elsewhere. You can change it in `about:addons` → ⚙ → *Manage Extension Shortcuts*.
 
 - **Start:** keyboard shortcut, toolbar button, or right-click → *Search with Peek*.
+- **Right-click an image → *Search image with Peek*** to search that image straight away, with no drawing.
 - The screen freezes. **Drag** a rectangle, **circle** something to select the box around it, or **click an image** to
   take all of it.
 - Release to search. Results open in a tab next to the current one.

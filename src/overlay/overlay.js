@@ -1,5 +1,7 @@
 // Peek selection overlay. Injected into pages (content script) and reused by the
 // restricted-page fallback tab. Exposes window.__peek.start(shotDataUrl, settings, options).
+// options: contain (fit the whole screenshot), targets (false: no image targets), select (a viewport box to start
+// with, as if just drawn), closeAfterSearch, onClose.
 (() => {
   if (window.__peek) return;
 
@@ -600,6 +602,14 @@ button svg { width: 15px; height: 15px; }
     addEventListener("keydown", onKey, true);
 
     session = { close };
+
+    const preset = options.select && clamp(options.select);
+    if (preset && preset.w >= MIN_SIZE && preset.h >= MIN_SIZE) {
+      clearTimeout(hintTimer);
+      hint.remove();
+      showSelection(preset);
+      finish(preset, false);
+    }
   }
 
   window.__peek = { start };

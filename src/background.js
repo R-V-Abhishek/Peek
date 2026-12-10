@@ -32,7 +32,8 @@ async function inject(tab, details) {
   if (!result || result.error) throw result?.error ?? new Error("injection returned no result");
 }
 
-async function startPeek(tab) {
+// select: optional promise of a viewport box ({x, y, w, h}) to start the overlay with, or null.
+async function startPeek(tab, select = null) {
   peekMark("click");
   // Inject the overlay script and load settings while the screenshot is taken. The script only defines
   // window.__peek and draws nothing until start(), so it can't show up in the capture.
@@ -55,7 +56,10 @@ async function startPeek(tab) {
     const injectError = await injected;
     if (injectError) throw injectError;
     peekMark("injected");
-    await inject(tab, { func: (s, cfg) => window.__peek.start(s, cfg), args: [shot, await settings] });
+    await inject(tab, {
+      func: (s, cfg, opts) => window.__peek.start(s, cfg, opts),
+      args: [shot, await settings, { select: await select }],
+    });
   } catch (error) {
     // Restricted page (about:, AMO, PDF viewer, reader view): select on the screenshot in our own tab.
     console.info("Peek: overlay injection blocked, using fallback tab", error.message);
@@ -115,6 +119,27 @@ browser.action.onClicked.addListener((tab) => startPeek(tab));
 // ---- Context menus ----
 
 if (browser.contextMenus) {
+  // The right-clicked image's box in the viewport, or null for images in frames (their boxes are frame-relative)
+  // and when the page can't be scripted.
+  async function imageBox(tab, info) {
+    if (info.frameId !== 0 || info.targetElementId === undefined) return null;
+    try {
+      const [result] = await browser.scripting.executeScript({
+        target: { tabId: tab.id },
+        args: [info.targetElementId],
+        func: (id) => {
+          // Unverified which namespace content scripts get with only the contextMenus permission; accept either.
+          const r = (browser.menus ?? browser.contextMenus).getTargetElement(id)?.getBoundingClientRect();
+          return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
+        },
+      });
+      return result?.result ?? null;
+    } catch (error) {
+      console.info("Peek: no image box, opening the overlay without one", error.message);
+      return null;
+    }
+  }
+
   async function buildMenus() {
     await browser.contextMenus.removeAll();
     const { engine } = await peekLoadSettings();
@@ -123,6 +148,7 @@ if (browser.contextMenus) {
       title: "Search with Peek",
       contexts: ["page", "image", "link", "selection", "video", "frame", "editable"],
     });
+    browser.contextMenus.create({ id: "peek-image", title: "Search image with Peek", contexts: ["image"] });
     for (const [id, def] of Object.entries(PEEK_ENGINES)) {
       browser.contextMenus.create({
         id: `engine:${id}`,
@@ -142,11 +168,20 @@ if (browser.contextMenus) {
   browser.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === "peek-page") {
       await startPeek(tab);
+    } else if (info.menuItemId === "peek-image") {
+      await startPeek(tab, imageBox(tab, info));
     } else if (info.menuItemId === "peek-settings") {
       await browser.runtime.openOptionsPage();
     } else if (typeof info.menuItemId === "string" && info.menuItemId.startsWith("engine:")) {
       await browser.storage.sync.set({ engine: info.menuItemId.slice("engine:".length) });
     }
+  });
+
+  // Two items in one menu would be grouped into a "Peek" submenu, so on images show only the image item.
+  browser.contextMenus.onShown.addListener(async (info) => {
+    const onImage = info.contexts.includes("image");
+    await browser.contextMenus.update("peek-page", { visible: !onImage });
+    browser.contextMenus.refresh();
   });
 
   browser.storage.onChanged.addListener((changes, area) => {
