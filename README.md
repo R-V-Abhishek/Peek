@@ -22,7 +22,7 @@ Requires Firefox 142 or newer (or a Zen build based on it).
 Default shortcut: **⌘⇧Y** on macOS, **Alt+Shift+Y** elsewhere. You can change it in `about:addons` → ⚙ → *Manage Extension Shortcuts*.
 
 - **Start:** keyboard shortcut, toolbar button, or right-click → *Search with Peek*.
-- **Right-click an image → *Search image with Peek*** to search that image straight away, with no drawing.
+- **Right-click an image → *Search image with Peek*** to search that image straight away, with no drawing. This works inside embedded frames too, as long as Firefox lets Peek run there.
 - The screen freezes. **Drag** a rectangle, **circle** something to select the box around it, or **click an image** to
   take all of it.
 - Release to search. Results open in a tab next to the current one.
@@ -61,6 +61,7 @@ Firefox doesn't let extensions run on `about:` pages, addons.mozilla.org, the PD
 pnpm install
 pnpm dev     # web-ext run in Zen (/Applications/Zen.app)
 pnpm lint    # web-ext lint (AMO checks)
+pnpm test    # selection geometry tests (node --test)
 pnpm build   # zip into web-ext-artifacts/
 ```
 
@@ -72,7 +73,7 @@ Bump `version` in `manifest.json` (and `package.json`), commit, then tag and pus
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-The Release workflow checks that the tag matches the manifest version, lints, builds, and attaches the zip to a GitHub release.
+The Release workflow checks that the tag matches the manifest version, lints, tests, builds, and attaches the zip to a GitHub release.
 
 If the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` are set (from [AMO API keys](https://addons.mozilla.org/developers/addon/api/key/)), it also submits the version to addons.mozilla.org for review. `amo-metadata.json` holds only the per-version license: `web-ext sign` sends it with every version, so listing details (summary, categories) are edited on AMO, not here. To submit by hand:
 

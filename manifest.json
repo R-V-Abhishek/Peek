@@ -19,7 +19,7 @@
       "strict_min_version": "142.0"
     }
   },
-  "permissions": ["activeTab", "scripting", "storage", "contextMenus", "notifications", "clipboardWrite"],
+  "permissions": ["activeTab", "scripting", "storage", "menus", "notifications", "clipboardWrite"],
   "background": {
     "scripts": ["src/engines.js", "src/settings.js", "src/opener.js", "src/background.js"]
   },

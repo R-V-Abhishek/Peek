@@ -106,7 +106,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
 
 // ---- Triggers ----
 
-// Firefox for Android has no commands or contextMenus API; there the action is the only trigger.
+// Firefox for Android has no commands or menus API; there the action is the only trigger.
 if (browser.commands) {
   browser.commands.onCommand.addListener(async (command, tab) => {
     if (command !== "peek") return;
@@ -118,22 +118,61 @@ browser.action.onClicked.addListener((tab) => startPeek(tab));
 
 // ---- Context menus ----
 
-if (browser.contextMenus) {
-  // The right-clicked image's box in the viewport, or null for images in frames (their boxes are frame-relative)
-  // and when the page can't be scripted.
+if (browser.menus) {
+  // Runs in every frame: the right-clicked element's box (only in the frame it was clicked in), and where this
+  // frame's child frames show their content, keyed by frame id. Boxes are relative to this frame's viewport.
+  function describeFrame(targetFrameId, elementId) {
+    const box = (r) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+    let target = null;
+    if (browser.runtime.getFrameId(window) === targetFrameId) {
+      // Content scripts get menus.getTargetElement only with the "menus" permission, not "contextMenus".
+      const el = browser.menus.getTargetElement(elementId);
+      target = el ? box(el.getBoundingClientRect()) : null;
+    }
+    const frames = {};
+    for (const el of document.querySelectorAll("iframe, frame")) {
+      const id = browser.runtime.getFrameId(el);
+      if (id < 0) continue;
+      // The content box: inside the border and padding.
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      const pl = parseFloat(s.paddingLeft);
+      const pt = parseFloat(s.paddingTop);
+      frames[id] = {
+        x: r.x + el.clientLeft + pl,
+        y: r.y + el.clientTop + pt,
+        w: el.clientWidth - pl - parseFloat(s.paddingRight),
+        h: el.clientHeight - pt - parseFloat(s.paddingBottom),
+      };
+    }
+    return { target, frames };
+  }
+
+  // The right-clicked image's box in the top viewport, cut to what its frames show, or null when it or a frame
+  // between it and the top page can't be scripted. Ignores CSS transforms on frames.
   async function imageBox(tab, info) {
-    if (info.frameId !== 0 || info.targetElementId === undefined) return null;
+    if (info.targetElementId === undefined) return null;
     try {
-      const [result] = await browser.scripting.executeScript({
-        target: { tabId: tab.id },
-        args: [info.targetElementId],
-        func: (id) => {
-          // Unverified which namespace content scripts get with only the contextMenus permission; accept either.
-          const r = (browser.menus ?? browser.contextMenus).getTargetElement(id)?.getBoundingClientRect();
-          return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
-        },
+      const results = await browser.scripting.executeScript({
+        target: info.frameId === 0 ? { tabId: tab.id } : { tabId: tab.id, allFrames: true },
+        args: [info.frameId, info.targetElementId],
+        func: describeFrame,
       });
-      return result?.result ?? null;
+      const ok = results.filter((r) => r.result && !r.error);
+      let box = ok.find((r) => r.frameId === info.frameId)?.result.target;
+      // Walk up: find the frame that contains the current one and move the box into its coordinates.
+      for (let frameId = info.frameId; box && frameId !== 0; ) {
+        const parent = ok.find((r) => frameId in r.result.frames);
+        if (!parent) return null;
+        const f = parent.result.frames[frameId];
+        const x = Math.max(f.x, f.x + box.x);
+        const y = Math.max(f.y, f.y + box.y);
+        const right = Math.min(f.x + f.w, f.x + box.x + box.w);
+        const bottom = Math.min(f.y + f.h, f.y + box.y + box.h);
+        box = { x, y, w: Math.max(0, right - x), h: Math.max(0, bottom - y) };
+        frameId = parent.frameId;
+      }
+      return box ?? null;
     } catch (error) {
       console.info("Peek: no image box, opening the overlay without one", error.message);
       return null;
@@ -141,16 +180,16 @@ if (browser.contextMenus) {
   }
 
   async function buildMenus() {
-    await browser.contextMenus.removeAll();
+    await browser.menus.removeAll();
     const { engine } = await peekLoadSettings();
-    browser.contextMenus.create({
+    browser.menus.create({
       id: "peek-page",
       title: "Search with Peek",
       contexts: ["page", "image", "link", "selection", "video", "frame", "editable"],
     });
-    browser.contextMenus.create({ id: "peek-image", title: "Search image with Peek", contexts: ["image"] });
+    browser.menus.create({ id: "peek-image", title: "Search image with Peek", contexts: ["image"] });
     for (const [id, def] of Object.entries(PEEK_ENGINES)) {
-      browser.contextMenus.create({
+      browser.menus.create({
         id: `engine:${id}`,
         title: def.label,
         type: "radio",
@@ -158,14 +197,14 @@ if (browser.contextMenus) {
         contexts: ["action"],
       });
     }
-    browser.contextMenus.create({ id: "sep", type: "separator", contexts: ["action"] });
-    browser.contextMenus.create({ id: "peek-settings", title: "Settings", contexts: ["action"] });
+    browser.menus.create({ id: "sep", type: "separator", contexts: ["action"] });
+    browser.menus.create({ id: "peek-settings", title: "Settings", contexts: ["action"] });
   }
 
   browser.runtime.onInstalled.addListener(buildMenus);
   browser.runtime.onStartup.addListener(buildMenus);
 
-  browser.contextMenus.onClicked.addListener(async (info, tab) => {
+  browser.menus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === "peek-page") {
       await startPeek(tab);
     } else if (info.menuItemId === "peek-image") {
@@ -178,17 +217,17 @@ if (browser.contextMenus) {
   });
 
   // Two items in one menu would be grouped into a "Peek" submenu, so on images show only the image item.
-  browser.contextMenus.onShown.addListener(async (info) => {
+  browser.menus.onShown.addListener(async (info) => {
     const onImage = info.contexts.includes("image");
-    await browser.contextMenus.update("peek-page", { visible: !onImage });
-    browser.contextMenus.refresh();
+    await browser.menus.update("peek-page", { visible: !onImage });
+    browser.menus.refresh();
   });
 
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync" || !changes.engine) return;
     const selected = changes.engine.newValue ?? PEEK_DEFAULT_ENGINE;
     for (const id of Object.keys(PEEK_ENGINES)) {
-      browser.contextMenus.update(`engine:${id}`, { checked: id === selected });
+      browser.menus.update(`engine:${id}`, { checked: id === selected });
     }
   });
 }

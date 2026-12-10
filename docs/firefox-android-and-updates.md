@@ -10,7 +10,7 @@ Tested on Firefox for Android 161 (Release). What changed to make it work:
 
 | Android difference | How Peek handles it |
 | --- | --- |
-| No `browser.commands` or `browser.contextMenus` | [background.js](../src/background.js) and [options.js](../src/options/options.js) register them only if present. The toolbar action (menu → Extensions → Peek) is the only trigger, and the settings page hides the Shortcut row. |
+| No `browser.commands` or `browser.menus` | [background.js](../src/background.js) and [options.js](../src/options/options.js) register them only if present. The toolbar action (menu → Extensions → Peek) is the only trigger, and the settings page hides the Shortcut row. |
 | `tabs.create` rejects `openerTabId` | [opener.js](../src/opener.js) sets it only when `runtime.getPlatformInfo().os` isn't `android`. |
 | `captureVisibleTab` also captures the area behind the dynamic toolbar, below the viewport (e.g. 1260×2642 for a 546×1070 viewport at DPR 2.31) | In a page the overlay fills the viewport width and anchors the screenshot at the top, so the frozen frame lines up with the page. The fallback tab still fits the whole screenshot. Checked with the toolbar at the top only. |
 | No Esc, right-click or Alt | The overlay has a ✕ cancel button and a touch hint without keys. |
