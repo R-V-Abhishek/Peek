@@ -27,11 +27,11 @@ Default shortcut: **⌘⇧Y** on macOS, **Alt+Shift+Y** elsewhere. You can chang
 - Release to search. Results open in a tab next to the current one.
 - Hold **⌥ / Alt** while releasing to copy the selection as a PNG.
 - **Esc**, right-click or the **✕** button cancels.
-- With *On release → Adjust, then Search / Copy* in settings, the box stays editable: drag its edges or corners to resize, drag inside to move, then press *Search* or *Copy*.
+- With *On release → Adjust, then Search / Copy* in settings, the box stays editable: drag its edges or corners to resize, drag inside to move, then press *Search*, *Copy* or *Save* (downloads the selection as a PNG).
 
 ### Firefox for Android
 
-Open the browser menu → *Extensions* → *Peek — search a region* (Android has no keyboard shortcuts or context menus). Drag or circle with a finger, or tap an image, adjust the box, then tap *Search*. Adjust-then-search is the default on Android; tap ✕ to cancel.
+Open the browser menu → *Extensions* → *Peek — search a region* (Android has no keyboard shortcuts or context menus). Drag or circle with a finger, or tap an image, adjust the box, then tap *Search*, *Copy* or *Save*. Adjust-then-search is the default on Android; tap ✕ to cancel.
 
 ## Search engines
 

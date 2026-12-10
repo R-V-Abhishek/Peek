@@ -12,9 +12,9 @@
   const LASSO_FILL = 0.4;
   const MAX_EDGE = 2048; // px; longest side of the uploaded crop
   // Searches upload JPEG: on the phone a photo crop is about 6× smaller than PNG and encodes faster, with the same
-  // Lens results. Copy keeps PNG, the clipboard image format. See docs/optimizations.md.
+  // Lens results. Copy and Save keep lossless PNG, also the clipboard image format. See docs/optimizations.md.
   const SEARCH_FORMAT = { type: "image/jpeg", quality: 0.9 };
-  const COPY_FORMAT = { type: "image/png" };
+  const PNG_FORMAT = { type: "image/png" };
   const IS_MAC = /Mac/.test(navigator.platform);
   const IS_TOUCH = matchMedia("(pointer: coarse)").matches;
 
@@ -133,6 +133,7 @@ button svg { width: 15px; height: 15px; }
 
   const ICON_SEARCH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>`;
   const ICON_CLOSE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
+  const ICON_SAVE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14"/></svg>`;
   const ICON_COPY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></svg>`;
 
   // Animate the ring's conic angle. @property is ignored inside shadow roots, so register globally.
@@ -256,7 +257,7 @@ button svg { width: 15px; height: 15px; }
       <svg class="stroke off"><path/></svg>
       <div class="pill hint">${hintParts.join('<span class="dot"></span>')}</div>
       <div class="pill close"><button data-act="close" aria-label="Cancel" title="Cancel">${ICON_CLOSE}</button></div>
-      <div class="pill bar"><button class="primary" data-act="search">${ICON_SEARCH}Search</button><button data-act="copy">${ICON_COPY}Copy</button></div>
+      <div class="pill bar"><button class="primary" data-act="search">${ICON_SEARCH}Search</button><button data-act="copy">${ICON_COPY}Copy</button><button data-act="save">${ICON_SAVE}Save</button></div>
       <div class="pill toast"></div>`;
     root.append(...new DOMParser().parseFromString(markup, "text/html").body.childNodes);
     shot.className = "shot";
@@ -366,7 +367,7 @@ button svg { width: 15px; height: 15px; }
     async function doCopy(r) {
       busy = true;
       try {
-        const blob = await crop(r, COPY_FORMAT);
+        const blob = await crop(r, PNG_FORMAT);
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
         clearSelection();
         showToast("Copied");
@@ -375,6 +376,27 @@ button svg { width: 15px; height: 15px; }
         console.error("Peek: copy failed", error);
         busy = false;
         showToast("Copy failed");
+      }
+    }
+
+    // A download link needs no downloads permission; the browser saves it like any page download.
+    async function doSave(r) {
+      busy = true;
+      try {
+        const url = URL.createObjectURL(await crop(r, PNG_FORMAT));
+        const link = document.createElement("a");
+        link.href = url;
+        const now = new Date().toLocaleString("sv").replace(/\D/g, ""); // local time, "YYYYMMDDhhmmss"
+        link.download = `peek-${now.slice(0, 8)}-${now.slice(8)}.png`;
+        root.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        close(); // the browser's download prompt or panel takes over
+      } catch (error) {
+        console.error("Peek: save failed", error);
+        busy = false;
+        showToast("Save failed");
       }
     }
 
@@ -403,6 +425,7 @@ button svg { width: 15px; height: 15px; }
       if (!rect || busy) return;
       if (act === "search") doSearch(rect);
       if (act === "copy") doCopy(rect);
+      if (act === "save") doSave(rect);
     });
 
     closeEl.addEventListener("pointerdown", (e) => e.stopPropagation());
