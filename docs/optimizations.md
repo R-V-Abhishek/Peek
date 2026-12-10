@@ -22,17 +22,22 @@ on the phone. Peek can only affect the upload size.
 
 ## Opportunities
 
-### 1. Smaller search upload (likely the most useful)
+### 1. Smaller search upload: done
 
-[overlay.js](../src/overlay/overlay.js) `crop()` always makes a PNG, capped at `MAX_EDGE` = 2048 px on the long side.
-A photo-like crop compresses far better as JPEG (or WebP, if the engines accept it).
+[overlay.js](../src/overlay/overlay.js) `crop()` now encodes searches as JPEG (quality 0.9) and keeps PNG for *Copy*.
+Measured on the same phone (2026-12-10):
 
-- Change: encode searches as JPEG (quality around 0.9); keep PNG for *Copy*. Possibly lower `MAX_EDGE` if the engines
-  downscale anyway.
-- Expected gain: probably a several-fold smaller upload. It matters on slow mobile uplinks; on fast 4G, 220 KB already
-  uploads in a fraction of a second.
-- Unknowns: Lens and Bing result quality with JPEG, which formats each engine accepts, and how far Lens downscales.
-- Measure: crop size for PNG vs JPEG on a few typical selections, and compare the results pages.
+| Crop | PNG | JPEG 0.9 |
+| --- | --- | --- |
+| Photos, 620×560 px | 544 KB, 102 ms to encode | 92 KB, 15 ms |
+| Text only, 1200×700 px | 126 KB | 134 KB |
+| Text and images, 1200×900 px | 796 KB | 147 KB |
+| Full screen | 1201 KB | 474 KB |
+| Measured flow, 435×346 px (median of 5–6 runs) | 160 KB, 14 ms | 40 KB, 6 ms |
+
+Tap *Search* → form POST went from 117 ms to 93 ms (median), before counting the smaller upload itself. Lens returned
+the same results for the photo crop and the text crop in both formats. WebP was rejected: 166–1124 ms to encode on the
+phone. `MAX_EDGE` is unchanged.
 
 Bing's field takes base64 text (`encoding: "base64"` in [engines.js](../src/engines.js)), so its upload is about a third
 larger than the image. That is the endpoint's format, not something Peek can drop.

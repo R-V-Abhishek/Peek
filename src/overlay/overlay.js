@@ -7,6 +7,10 @@
   const MIN_SIZE = 8; // px; smaller drags are ignored
   const GRAB = { mouse: 8, touch: 24 }; // px around an edge that grabs it to resize
   const MAX_EDGE = 2048; // px; longest side of the uploaded crop
+  // Searches upload JPEG: on the phone a photo crop is about 6× smaller than PNG and encodes faster, with the same
+  // Lens results. Copy keeps PNG, the clipboard image format. See docs/optimizations.md.
+  const SEARCH_FORMAT = { type: "image/jpeg", quality: 0.9 };
+  const COPY_FORMAT = { type: "image/png" };
   const IS_MAC = /Mac/.test(navigator.platform);
   const IS_TOUCH = matchMedia("(pointer: coarse)").matches;
 
@@ -293,7 +297,7 @@ button svg { width: 15px; height: 15px; }
       toast.classList.add("on");
     }
 
-    async function crop(r) {
+    async function crop(r, format) {
       const sx = (r.x - display.x) * scale;
       const sy = (r.y - display.y) * scale;
       const sw = r.w * scale;
@@ -303,7 +307,7 @@ button svg { width: 15px; height: 15px; }
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-      const blob = await canvas.convertToBlob({ type: "image/png" });
+      const blob = await canvas.convertToBlob(format);
       mark(`encoded(${blob.type} ${canvas.width}x${canvas.height} ${blob.size}B)`);
       return blob;
     }
@@ -329,7 +333,7 @@ button svg { width: 15px; height: 15px; }
       selEl.classList.add("sending");
       mark("search-tapped");
       try {
-        const dataUrl = await blobToDataUrl(await crop(r));
+        const dataUrl = await blobToDataUrl(await crop(r, SEARCH_FORMAT));
         await browser.runtime.sendMessage({
           type: "search",
           dataUrl,
@@ -347,7 +351,7 @@ button svg { width: 15px; height: 15px; }
     async function doCopy(r) {
       busy = true;
       try {
-        const blob = await crop(r);
+        const blob = await crop(r, COPY_FORMAT);
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
         clearSelection();
         showToast("Copied");

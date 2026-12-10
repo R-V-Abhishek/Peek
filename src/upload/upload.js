@@ -9,10 +9,8 @@ const engineName = document.getElementById("engine");
 function dataUrlToFile(dataUrl) {
   const [head, body] = dataUrl.split(",");
   const type = head.slice(5, head.indexOf(";"));
-  const binary = atob(body);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new File([bytes], "peek.png", { type });
+  const bytes = Uint8Array.fromBase64(body);
+  return new File([bytes], `peek.${type.split("/")[1]}`, { type });
 }
 
 function submit(dataUrl, id) {
