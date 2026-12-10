@@ -6,6 +6,10 @@
   const CLICK_SLOP = 4; // px of movement that still counts as a click
   const MIN_SIZE = 8; // px; smaller drags are ignored
   const GRAB = { mouse: 8, touch: 24 }; // px around an edge that grabs it to resize
+  // A drag counts as a lasso when its stroke, closed back to the start, encloses at least this share of its bounding
+  // box: about 0.79 for a circle and 0.71 for three quarters of one, near 0 for a straight or back-tracked drag and
+  // under 0.3 for a strongly bowed one.
+  const LASSO_FILL = 0.4;
   const MAX_EDGE = 2048; // px; longest side of the uploaded crop
   // Searches upload JPEG: on the phone a photo crop is about 6× smaller than PNG and encodes faster, with the same
   // Lens results. Copy keeps PNG, the clipboard image format. See docs/optimizations.md.
@@ -62,6 +66,14 @@
 @keyframes spin { to { --peek-angle: 360deg; } }
 .motion .sel.sending { animation: pulse 220ms cubic-bezier(.2,.9,.3,1.4) both; }
 @keyframes pulse { 50% { transform: scale(1.025); } 100% { transform: scale(1); } }
+
+.stroke { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.stroke path {
+  fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px var(--violet)) drop-shadow(0 0 10px var(--cyan));
+}
+.motion .stroke { transition: opacity 180ms ease; }
+.stroke.off { opacity: 0; }
 
 .handle {
   position: absolute; display: none; width: 14px; height: 14px; margin: -7px; border-radius: 50%;
@@ -231,7 +243,7 @@ button svg { width: 15px; height: 15px; }
     const altKey = IS_MAC ? "⌥" : "Alt";
     // Touch devices have no Alt or Esc: the close button cancels instead.
     const hintParts = [
-      "<span><b>Drag</b> to search</span>",
+      "<span><b>Drag</b> or <b>circle</b> to search</span>",
       ...(targets.length ? [`<span><b>${IS_TOUCH ? "Tap" : "Click"}</b> an image</span>`] : []),
       ...(IS_TOUCH ? [] : [`<span>hold <kbd>${altKey}</kbd> to copy</span>`, "<span><kbd>Esc</kbd></span>"]),
     ];
@@ -241,6 +253,7 @@ button svg { width: 15px; height: 15px; }
       <div class="shimmer"></div>
       <div class="target"></div>
       <div class="sel"><div class="ring"></div><i class="handle nw"></i><i class="handle ne"></i><i class="handle sw"></i><i class="handle se"></i></div>
+      <svg class="stroke off"><path/></svg>
       <div class="pill hint">${hintParts.join('<span class="dot"></span>')}</div>
       <div class="pill close"><button data-act="close" aria-label="Cancel" title="Cancel">${ICON_CLOSE}</button></div>
       <div class="pill bar"><button class="primary" data-act="search">${ICON_SEARCH}Search</button><button data-act="copy">${ICON_COPY}Copy</button></div>
@@ -259,6 +272,8 @@ button svg { width: 15px; height: 15px; }
     const bar = $(".bar");
     const toast = $(".toast");
     const closeEl = $(".close");
+    const stroke = $(".stroke");
+    const strokePath = $(".stroke path");
     requestAnimationFrame(() => {
       mark("visible");
       hint.classList.add("on");
@@ -267,7 +282,7 @@ button svg { width: 15px; height: 15px; }
     const hintTimer = setTimeout(() => hint.classList.remove("on"), 3200);
 
     // mode "new" draws a selection; "move"/"resize" adjust the one shown with the Search / Copy bar.
-    let drag = null; // {mode, x0, y0, moved, start, edges}
+    let drag = null; // {mode, x0, y0, moved, start, edges, lasso}
     let rect = null; // current selection in viewport px
     let busy = false;
 
@@ -410,6 +425,30 @@ button svg { width: 15px; height: 15px; }
       return x > rect.x && x < right && y > rect.y && y < bottom ? "move" : null;
     }
 
+    // A new drag's stroke: its bounding box and twice its signed area (shoelace sum), kept as points arrive.
+    function newLasso(x, y) {
+      return { left: x, top: y, right: x, bottom: y, last: [x, y], cross: 0, d: `M${x} ${y}` };
+    }
+
+    function extendLasso(l, x, y) {
+      l.cross += l.last[0] * y - x * l.last[1];
+      l.last = [x, y];
+      l.left = Math.min(l.left, x);
+      l.top = Math.min(l.top, y);
+      l.right = Math.max(l.right, x);
+      l.bottom = Math.max(l.bottom, y);
+      l.d += `L${x} ${y}`;
+    }
+
+    // The stroke's bounding box if it loops around something, else null (a corner-to-corner box drag).
+    function lassoBox(l, x0, y0) {
+      const w = l.right - l.left;
+      const h = l.bottom - l.top;
+      const area = Math.abs(l.cross + l.last[0] * y0 - x0 * l.last[1]) / 2;
+      if (w < MIN_SIZE || h < MIN_SIZE || area < LASSO_FILL * w * h) return null;
+      return { x: l.left, y: l.top, w, h };
+    }
+
     function grabCursor(grab) {
       if (!grab) return "";
       if (grab === "move") return "move";
@@ -449,6 +488,7 @@ button svg { width: 15px; height: 15px; }
         moved: false,
         start: rect,
         edges: grab,
+        lasso: grab ? null : newLasso(e.clientX, e.clientY),
       };
       clearTimeout(hintTimer);
       hint.classList.remove("on");
@@ -477,18 +517,23 @@ button svg { width: 15px; height: 15px; }
         return;
       }
       root.classList.remove("adjust");
-      showSelection(clamp({
+      extendLasso(drag.lasso, e.clientX, e.clientY);
+      strokePath.setAttribute("d", drag.lasso.d);
+      stroke.classList.remove("off");
+      const box = lassoBox(drag.lasso, drag.x0, drag.y0) ?? {
         x: Math.min(drag.x0, e.clientX),
         y: Math.min(drag.y0, e.clientY),
         w: Math.abs(dx),
         h: Math.abs(dy),
-      }));
+      };
+      showSelection(clamp(box));
     });
 
     root.addEventListener("pointerup", (e) => {
       if (!drag || busy) return;
       const { mode, moved, start } = drag;
       drag = null;
+      stroke.classList.add("off");
       if (mode !== "new") {
         // Tapping the selection or an edge keeps it; too small a result restores the previous one.
         if (!moved || rect.w < MIN_SIZE || rect.h < MIN_SIZE) showSelection(start);

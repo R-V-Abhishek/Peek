@@ -22,7 +22,8 @@ Requires Firefox 142 or newer (or a Zen build based on it).
 Default shortcut: **⌘⇧Y** on macOS, **Alt+Shift+Y** elsewhere. You can change it in `about:addons` → ⚙ → *Manage Extension Shortcuts*.
 
 - **Start:** keyboard shortcut, toolbar button, or right-click → *Search with Peek*.
-- The screen freezes. **Drag** a rectangle, or **click an image** to take all of it.
+- The screen freezes. **Drag** a rectangle, **circle** something to select the box around it, or **click an image** to
+  take all of it.
 - Release to search. Results open in a tab next to the current one.
 - Hold **⌥ / Alt** while releasing to copy the selection as a PNG.
 - **Esc**, right-click or the **✕** button cancels.
@@ -30,7 +31,7 @@ Default shortcut: **⌘⇧Y** on macOS, **Alt+Shift+Y** elsewhere. You can chang
 
 ### Firefox for Android
 
-Open the browser menu → *Extensions* → *Peek — search a region* (Android has no keyboard shortcuts or context menus). Drag with a finger or tap an image, adjust the box, then tap *Search*. Adjust-then-search is the default on Android; tap ✕ to cancel.
+Open the browser menu → *Extensions* → *Peek — search a region* (Android has no keyboard shortcuts or context menus). Drag or circle with a finger, or tap an image, adjust the box, then tap *Search*. Adjust-then-search is the default on Android; tap ✕ to cancel.
 
 ## Search engines
 

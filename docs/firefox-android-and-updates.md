@@ -71,6 +71,8 @@ the command running; Ctrl+C removes the extension.
 
 - [ ] Peek appears in the browser menu → Extensions, and tapping it starts the overlay (this is how `action` shows up on Android).
 - [ ] Drag with a finger selects a region, and the page doesn't scroll while frozen.
+- [ ] Circling something with a finger selects the box around the circle; a straight drag still selects corner to
+  corner.
 - [ ] Tapping an image selects the whole image.
 - [ ] Search opens Lens results in a new tab, and the upload isn't rejected.
 - [ ] *Copy* button copies the PNG (clipboard permissions vary on mobile).
