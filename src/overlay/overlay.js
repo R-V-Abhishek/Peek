@@ -181,6 +181,93 @@ button svg { width: 15px; height: 15px; }
     return best;
   }
 
+  // ---- Geometry (pure; tested in test/overlay.test.mjs). Boxes are {x, y, w, h} in viewport px. ----
+
+  // Where the screenshot is drawn. On desktop it matches the viewport exactly. Firefox for Android also captures
+  // the area behind the dynamic toolbar below the viewport, so in a page fill the width, anchor at the top and let
+  // the extra hang off the bottom. contain (the fallback tab, or a screenshot too short to fill) fits it whole.
+  function fitShot(bw, bh, vw, vh, contain) {
+    const whole = contain || bh * (vw / bw) < vh;
+    const fit = whole ? Math.min(vw / bw, vh / bh) : vw / bw;
+    const w = bw * fit;
+    const h = bh * fit;
+    return { x: (vw - w) / 2, y: whole ? (vh - h) / 2 : 0, w, h, scale: 1 / fit };
+  }
+
+  function clampTo(bounds, r) {
+    const x = Math.max(bounds.x, r.x);
+    const y = Math.max(bounds.y, r.y);
+    const right = Math.min(bounds.x + bounds.w, r.x + r.w);
+    const bottom = Math.min(bounds.y + bounds.h, r.y + r.h);
+    return { x, y, w: Math.max(0, right - x), h: Math.max(0, bottom - y) };
+  }
+
+  // Which part of rect is at (x, y) within tol px: its edges ({l, r, t, b}) to resize, "move", or null.
+  function grabAt(rect, x, y, tol) {
+    const right = rect.x + rect.w;
+    const bottom = rect.y + rect.h;
+    if (x < rect.x - tol || x > right + tol || y < rect.y - tol || y > bottom + tol) return null;
+    let l = Math.abs(x - rect.x) <= tol;
+    let r = Math.abs(x - right) <= tol;
+    let t = Math.abs(y - rect.y) <= tol;
+    let b = Math.abs(y - bottom) <= tol;
+    if (l && r) [l, r] = [x - rect.x < right - x, x - rect.x >= right - x];
+    if (t && b) [t, b] = [y - rect.y < bottom - y, y - rect.y >= bottom - y];
+    if (l || r || t || b) return { l, r, t, b };
+    return x > rect.x && x < right && y > rect.y && y < bottom ? "move" : null;
+  }
+
+  function grabCursor(grab) {
+    if (!grab) return "";
+    if (grab === "move") return "move";
+    if ((grab.l && grab.t) || (grab.r && grab.b)) return "nwse-resize";
+    if ((grab.r && grab.t) || (grab.l && grab.b)) return "nesw-resize";
+    return grab.l || grab.r ? "ew-resize" : "ns-resize";
+  }
+
+
+  // start moved ("move") or resized by its grabbed edges by (dx, dy), kept inside bounds.
+  function adjustBox(start, grab, dx, dy, bounds) {
+    if (grab === "move") {
+      return {
+        x: Math.min(Math.max(bounds.x, start.x + dx), bounds.x + bounds.w - start.w),
+        y: Math.min(Math.max(bounds.y, start.y + dy), bounds.y + bounds.h - start.h),
+        w: start.w,
+        h: start.h,
+      };
+    }
+    const { l, r, t, b } = grab;
+    const x1 = start.x + (l ? dx : 0);
+    const x2 = start.x + start.w + (r ? dx : 0);
+    const y1 = start.y + (t ? dy : 0);
+    const y2 = start.y + start.h + (b ? dy : 0);
+    return clampTo(bounds, { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) });
+  }
+
+  // A new drag's stroke: its bounding box and twice its signed area (shoelace sum), kept as points arrive.
+  function newLasso(x, y) {
+    return { left: x, top: y, right: x, bottom: y, last: [x, y], cross: 0, d: `M${x} ${y}` };
+  }
+
+  function extendLasso(l, x, y) {
+    l.cross += l.last[0] * y - x * l.last[1];
+    l.last = [x, y];
+    l.left = Math.min(l.left, x);
+    l.top = Math.min(l.top, y);
+    l.right = Math.max(l.right, x);
+    l.bottom = Math.max(l.bottom, y);
+    l.d += `L${x} ${y}`;
+  }
+
+  // The stroke's bounding box if it loops around something, else null (a corner-to-corner box drag).
+  function lassoBox(l, x0, y0) {
+    const w = l.right - l.left;
+    const h = l.bottom - l.top;
+    const area = Math.abs(l.cross + l.last[0] * y0 - x0 * l.last[1]) / 2;
+    if (w < MIN_SIZE || h < MIN_SIZE || area < LASSO_FILL * w * h) return null;
+    return { x: l.left, y: l.top, w, h };
+  }
+
   function place(el, r) {
     el.style.left = `${r.x}px`;
     el.style.top = `${r.y}px`;
@@ -218,20 +305,10 @@ button svg { width: 15px; height: 15px; }
     shot.getContext("2d").drawImage(bitmap, 0, 0);
     mark("decoded");
 
-    // On desktop the screenshot matches the viewport exactly. Firefox for Android also captures the
-    // area behind the dynamic toolbar below the viewport, so in a page fill the width, anchor at the
-    // top and let the extra hang off the bottom. The fallback tab shows the whole screenshot instead.
     const vw = innerWidth;
     const vh = innerHeight;
-    const contain = options.contain === true || bitmap.height * (vw / bitmap.width) < vh;
-    const fit = contain ? Math.min(vw / bitmap.width, vh / bitmap.height) : vw / bitmap.width;
-    const display = {
-      w: bitmap.width * fit,
-      h: bitmap.height * fit,
-    };
-    display.x = (vw - display.w) / 2;
-    display.y = contain ? (vh - display.h) / 2 : 0;
-    const scale = 1 / fit; // display px → screenshot px
+    const display = fitShot(bitmap.width, bitmap.height, vw, vh, options.contain === true);
+    const scale = display.scale; // display px → screenshot px
 
     const targets = options.targets === false ? [] : collectTargets();
     mark(`targets(${targets.length})`);
@@ -289,13 +366,7 @@ button svg { width: 15px; height: 15px; }
     let rect = null; // current selection in viewport px
     let busy = false;
 
-    const clamp = (r) => {
-      const x = Math.max(display.x, r.x);
-      const y = Math.max(display.y, r.y);
-      const right = Math.min(display.x + display.w, r.x + r.w);
-      const bottom = Math.min(display.y + display.h, r.y + r.h);
-      return { x, y, w: Math.max(0, right - x), h: Math.max(0, bottom - y) };
-    };
+    const clamp = (r) => clampTo(display, r);
 
     function showSelection(r) {
       rect = r;
@@ -433,79 +504,20 @@ button svg { width: 15px; height: 15px; }
     closeEl.addEventListener("pointerdown", (e) => e.stopPropagation());
     closeEl.addEventListener("click", () => busy || close());
 
-    // Which part of the adjustable selection is under the pointer: edges to resize, "move", or null.
-    function grabAt(x, y, pointerType) {
+    // Which part of the adjustable selection is under the pointer.
+    function grabbed(x, y, pointerType) {
       if (!rect || !root.classList.contains("adjust")) return null;
-      const tol = pointerType === "mouse" ? GRAB.mouse : GRAB.touch;
-      const right = rect.x + rect.w;
-      const bottom = rect.y + rect.h;
-      if (x < rect.x - tol || x > right + tol || y < rect.y - tol || y > bottom + tol) return null;
-      let l = Math.abs(x - rect.x) <= tol;
-      let r = Math.abs(x - right) <= tol;
-      let t = Math.abs(y - rect.y) <= tol;
-      let b = Math.abs(y - bottom) <= tol;
-      if (l && r) [l, r] = [x - rect.x < right - x, x - rect.x >= right - x];
-      if (t && b) [t, b] = [y - rect.y < bottom - y, y - rect.y >= bottom - y];
-      if (l || r || t || b) return { l, r, t, b };
-      return x > rect.x && x < right && y > rect.y && y < bottom ? "move" : null;
+      return grabAt(rect, x, y, pointerType === "mouse" ? GRAB.mouse : GRAB.touch);
     }
 
-    // A new drag's stroke: its bounding box and twice its signed area (shoelace sum), kept as points arrive.
-    function newLasso(x, y) {
-      return { left: x, top: y, right: x, bottom: y, last: [x, y], cross: 0, d: `M${x} ${y}` };
-    }
 
-    function extendLasso(l, x, y) {
-      l.cross += l.last[0] * y - x * l.last[1];
-      l.last = [x, y];
-      l.left = Math.min(l.left, x);
-      l.top = Math.min(l.top, y);
-      l.right = Math.max(l.right, x);
-      l.bottom = Math.max(l.bottom, y);
-      l.d += `L${x} ${y}`;
-    }
-
-    // The stroke's bounding box if it loops around something, else null (a corner-to-corner box drag).
-    function lassoBox(l, x0, y0) {
-      const w = l.right - l.left;
-      const h = l.bottom - l.top;
-      const area = Math.abs(l.cross + l.last[0] * y0 - x0 * l.last[1]) / 2;
-      if (w < MIN_SIZE || h < MIN_SIZE || area < LASSO_FILL * w * h) return null;
-      return { x: l.left, y: l.top, w, h };
-    }
-
-    function grabCursor(grab) {
-      if (!grab) return "";
-      if (grab === "move") return "move";
-      if ((grab.l && grab.t) || (grab.r && grab.b)) return "nwse-resize";
-      if ((grab.r && grab.t) || (grab.l && grab.b)) return "nesw-resize";
-      return grab.l || grab.r ? "ew-resize" : "ns-resize";
-    }
-
-    function adjusted(dx, dy) {
-      const s = drag.start;
-      if (drag.mode === "move") {
-        return {
-          x: Math.min(Math.max(display.x, s.x + dx), display.x + display.w - s.w),
-          y: Math.min(Math.max(display.y, s.y + dy), display.y + display.h - s.h),
-          w: s.w,
-          h: s.h,
-        };
-      }
-      const { l, r, t, b } = drag.edges;
-      const x1 = s.x + (l ? dx : 0);
-      const x2 = s.x + s.w + (r ? dx : 0);
-      const y1 = s.y + (t ? dy : 0);
-      const y2 = s.y + s.h + (b ? dy : 0);
-      return clamp({ x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) });
-    }
 
     root.addEventListener("pointerdown", (e) => {
       if (busy) return;
       if (e.button === 2) return close();
       if (e.button !== 0) return;
       root.setPointerCapture(e.pointerId);
-      const grab = grabAt(e.clientX, e.clientY, e.pointerType);
+      const grab = grabbed(e.clientX, e.clientY, e.pointerType);
       drag = {
         mode: grab === "move" ? "move" : grab ? "resize" : "new",
         x0: e.clientX,
@@ -524,7 +536,7 @@ button svg { width: 15px; height: 15px; }
       if (busy) return;
       if (!drag) {
         if (rect) {
-          root.style.cursor = grabCursor(grabAt(e.clientX, e.clientY, e.pointerType));
+          root.style.cursor = grabCursor(grabbed(e.clientX, e.clientY, e.pointerType));
           return;
         }
         const t = targetAt(targets, e.clientX, e.clientY);
@@ -538,7 +550,7 @@ button svg { width: 15px; height: 15px; }
       drag.moved = true;
       targetEl.classList.remove("on");
       if (drag.mode !== "new") {
-        showSelection(adjusted(dx, dy));
+        showSelection(adjustBox(drag.start, drag.edges, dx, dy, display));
         return;
       }
       root.classList.remove("adjust");
@@ -612,5 +624,5 @@ button svg { width: 15px; height: 15px; }
     }
   }
 
-  window.__peek = { start };
+  window.__peek = { start, geometry: { fitShot, clampTo, grabAt, adjustBox, targetAt, newLasso, extendLasso, lassoBox } };
 })();

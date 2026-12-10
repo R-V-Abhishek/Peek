@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "web-ext run --firefox=/Applications/Zen.app/Contents/MacOS/zen",
     "lint": "web-ext lint",
+    "test": "node --test",
     "build": "web-ext build --overwrite-dest",
     "sign": "web-ext sign"
   },
